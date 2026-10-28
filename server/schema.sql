@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS households(id SERIAL PRIMARY KEY,name TEXT NOT NULL,invite_code TEXT UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS users(id SERIAL PRIMARY KEY,name TEXT NOT NULL,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,household_id INTEGER REFERENCES households(id),created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS chores(id SERIAL PRIMARY KEY,household_id INTEGER NOT NULL REFERENCES households(id),title TEXT NOT NULL,notes TEXT NOT NULL DEFAULT '',assignee_id INTEGER NOT NULL REFERENCES users(id),due_date DATE NOT NULL,completed_at TIMESTAMPTZ,completed_by INTEGER REFERENCES users(id),created_by INTEGER NOT NULL REFERENCES users(id),created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS expenses(id SERIAL PRIMARY KEY,household_id INTEGER NOT NULL REFERENCES households(id),title TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>0),payer_id INTEGER NOT NULL REFERENCES users(id),split_mode TEXT NOT NULL,created_by INTEGER NOT NULL REFERENCES users(id),created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS expense_shares(expense_id INTEGER REFERENCES expenses(id) ON DELETE CASCADE,user_id INTEGER REFERENCES users(id),amount INTEGER NOT NULL CHECK(amount>=0),PRIMARY KEY(expense_id,user_id));
+CREATE TABLE IF NOT EXISTS repayments(id SERIAL PRIMARY KEY,household_id INTEGER NOT NULL REFERENCES households(id),from_id INTEGER NOT NULL REFERENCES users(id),to_id INTEGER NOT NULL REFERENCES users(id),amount INTEGER NOT NULL CHECK(amount>0),created_by INTEGER NOT NULL REFERENCES users(id),created_at TIMESTAMPTZ NOT NULL DEFAULT now(),CHECK(from_id<>to_id));
+CREATE INDEX IF NOT EXISTS chores_household ON chores(household_id);
+CREATE INDEX IF NOT EXISTS expenses_household ON expenses(household_id);
+CREATE INDEX IF NOT EXISTS repayments_household ON repayments(household_id);

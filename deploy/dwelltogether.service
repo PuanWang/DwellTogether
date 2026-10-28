@@ -1,0 +1,21 @@
+[Unit]
+Description=DwellTogether web application
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=dwell
+Group=dwell
+WorkingDirectory=/srv/DwellTogether
+EnvironmentFile=/etc/dwelltogether.env
+ExecStart=/usr/bin/node server/index.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

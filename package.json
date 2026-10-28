@@ -1,0 +1,37 @@
+{
+  "name": "dwelltogether",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "test": "node --test tests/*.test.js",
+    "test:browser": "playwright test",
+    "test:unit": "node --test tests/money.test.js",
+    "format": "prettier --write src server tests *.js *.json"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "connect-pg-simple": "^10.0.0",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.1.0",
+    "express-session": "^1.18.2",
+    "helmet": "^8.1.0",
+    "lucide-react": "^0.468.0",
+    "pg": "^8.16.3",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
+    "@playwright/test": "^1.56.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "prettier": "^3.6.2",
+    "vite": "^6.1.0"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}

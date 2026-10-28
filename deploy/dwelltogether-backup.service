@@ -1,0 +1,7 @@
+[Unit]
+Description=Back up DwellTogether PostgreSQL database
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/srv/DwellTogether/deploy/backup.sh
