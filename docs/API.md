@@ -1,57 +1,80 @@
-# REST API
+# REST API — v2
 
-Base path: `/api`. JSON requests/responses. For POST/PATCH/DELETE send `Content-Type: application/json` and `X-Dwell-Request: 1`. Authentication uses the `dwell.sid` session cookie. Errors are `{ "error": "human-readable message" }`, with 400 validation, 401 unauthenticated, 403 forbidden/origin, 404 unavailable record, 409 conflict, and 429 rate limit. Unrecognized errors return a generic 500 message.
+Base: `/api`. JSON bodies, `Content-Type: application/json`, `X-Dwell-Request: 1` on mutations. Session cookie: `dwell.sid`. Same-origin requests only. Errors: `{error}`; 400 invalid input, 401 expired session, 403 denied, 404 inaccessible/missing resource, 409 stale state or conflicting membership, 429 rate limit. USD input uses decimal strings, outputs use integer cents. Timestamps are ISO strings; due dates are calendar dates.
 
-| Method | Path               | Input / response                                                                                                                            |
-| ------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/health`          | Database connectivity, `{status:"ok"}`                                                                                                      |
-| POST   | `/auth/register`   | `{name,email,password}` → `{user}` (201); passwords 10 characters through 72 bytes                                                          |
-| POST   | `/auth/login`      | `{email,password}` → `{user}`                                                                                                               |
-| POST   | `/auth/logout`     | Destroy session                                                                                                                             |
-| GET    | `/auth/me`         | `{user:{id,name,email,household_id}}`                                                                                                       |
-| POST   | `/households`      | `{name}` → household with private invite code (201); only before joining a household                                                        |
-| POST   | `/households/join` | `{code}` → household; only before joining a household                                                                                       |
-| GET    | `/household`       | Authenticated user's household, members, chores, expenses with shares, repayments, balances, suggested transfers in one consistent snapshot |
-| POST   | `/chores`          | `{title,notes?,assignee_id,due_date:"YYYY-MM-DD"}` (201)                                                                                    |
-| PATCH  | `/chores/:id`      | Either `{completed:true/false}` OR full `{title,notes?,assignee_id,due_date}`                                                               |
-| DELETE | `/chores/:id`      | Remove household chore                                                                                                                      |
-| POST   | `/expenses`        | `{title,amount:"12.01",payer_id,split_mode:"equal"/"custom",shares:[{user_id,amount?:"6.01"}]}` (201)                                       |
-| DELETE | `/expenses/:id`    | Creator-only removal; shares cascade and balance recalculates                                                                               |
-| POST   | `/repayments`      | `{from_id,to_id,amount:"6.00"}` (201); caller must be payer or recipient                                                                    |
-| DELETE | `/repayments/:id`  | Creator-only removal; balances recalculate                                                                                                  |
+## Authentication
 
-For monetary inputs, strings are recommended. Inputs use dollars and allow at most two decimal places; output amounts and balances use integer cents. Amounts must be positive and at most $9,999,999.99; individual custom shares may be zero. Custom totals must match exactly. Participant IDs must be unique household members. The payer can be excluded from the participating shares.
+- `GET /auth/registration`: public signup policy.
+- `POST /auth/register {name,email,password}`: public registration subject to enabled flag and exact allowed email domains. Roles supplied by clients are ignored.
+- `POST /auth/login {email,password}`, `POST /auth/logout`, `GET /auth/me`.
+- `POST /auth/password {current_password,password}`: changes password, clears `must_change_password`, revokes all sessions. New password must differ. Passwords: ≥10 characters, ≤72 UTF-8 bytes.
+- Admin-created/reset accounts can only access authentication/password endpoints until changing their temporary password. All regular APIs and admin tools are gated.
 
-No household ID supplied by the caller is trusted; the session user's stored household determines scope. Households are intentionally fixed at one per account. Names, chore titles, and expense descriptions are plain text. Date-only chores are stored without timezone; completion and ledger events use timestamp with timezone.
+## Membership and invitations
 
-## Database relationships
+- `POST /households {name}`: create a household and historical membership; at most one active household per account.
+- `POST /households/join {code}`: atomically redeem a valid, unused code. Joins are serialized and the invitation row is locked. Record `used_by`/`used_at` and notify all current members.
+- `GET /household`: current household, current/historical member names, chores, recurring schedules, expenses, shares, repayments, confirmed balances and direct pairs. Current membership is required.
+- `POST /household/leave`: revoke own unused invites, end membership, unassign unfinished chores, pause own recurring schedules, notify remaining members. Archive the household when empty. Historical ledger access remains.
+- `POST /invitations {hours}`: 1–168 hours, random 20-character hex token, one use. Max 20 unexpired unused invitations per creator.
+- `GET /invitations?before=id`: creator's invitation history, newest first, 50 per page. Includes household, creation/expiry/revocation/use timestamps and user who redeemed it. Use last ID as next cursor.
+- `DELETE /invitations/:id`: creator revokes an unused code; the row remains in history. Used codes cannot be revoked. Codes also stop working when creator leaves or household is archived.
 
-`households → users` (membership); `households → chores / expenses / repayments`; `expenses → expense_shares`; user IDs identify the chore assignee, expense payer/participants, repayment parties, and creator. Session rows live in `session` (managed by connect-pg-simple). Foreign keys and transaction boundaries protect ledger integrity.
+## Chores
 
-## Administration
+- `POST /chores {title,notes?,assignee_id?,due_date,every_weeks?}`: interval 0/omitted means one-off, 1–52 means recurring.
+- `PATCH /chores/:id {completed:boolean}`: complete or reopen.
+- `PATCH /chores/:id {title,notes?,assignee_id?,due_date,scope?,every_weeks?}`: `scope=future` also changes the recurring template and sets its next date to this occurrence's new date plus interval. Otherwise only this occurrence changes.
+- `DELETE /chores/:id?scope=future`: soft removal; optional scope pauses the series. Stored comments and history remain.
+- `PATCH /series/:id {active:boolean}`: pause/resume; resuming requires a current assignee.
+- `PATCH /series/:id {title,notes?,assignee_id?,next_due,every_weeks}`: edit future generation, including reassignment after a member leaves. Missing assignee pauses schedule. Resume separately.
 
-Administrators use `/admin`. All `/api/admin/*` endpoints require a currently active administrator; role checks happen on the server, not just in the UI. Registration ignores role/status input. Administrators without a household can access the panel.
+All current members may coordinate chores. Each mutation generates household notifications. Each recurring occurrence has its own completion and comments. The worker runs every minute and on household refresh, advances from scheduled dates rather than completion dates, and uses the household's `America/Chicago` time zone. Unique `(series_id,occurrence_date)` prevents duplicate generation; due occurrences missed during downtime are caught up. Historical occurrences are not rewritten by template edits.
 
-- `GET /admin/overview`: counts of users, disabled accounts, active administrators, households, open chores, and expenses.
-- `GET /admin/users?q=&page=1`: name/email search; 25 records per page, with `hasMore`. Never returns password hashes or sessions.
-- `PATCH /admin/users/:id`: exactly one boolean field, `is_admin` or `disabled`. Self-modification is rejected. Disabling an account revokes stored sessions and blocks subsequent login. Household ledger data remains intact.
-- `GET /admin/households?q=&page=1`: household names and member/chore/expense counts. Does not return household invitation codes or ledger details.
-- `PATCH /admin/households/:id`: `{name}` renames a household.
-- `POST /admin/households/:id/rotate-invite`: replaces the invite code; members get the replacement through their Household view.
-- `GET /admin/audit?page=1`: most recent management operations, actors, targets, and before/after changes. Invitation secrets are excluded from audit entries.
+## Financial workflows
 
-Writes and audit entries commit atomically. Permission/status changes are serialized and the acting admin is rechecked inside the transaction. Self-demotion and self-disable are rejected; an active administrator must remain.
+- `GET /ledger?household_id=id`: user's household history picker, relevant expenses/payments, direct pairs and permanent events. Current members can see household net balances; former members only see their own balance and records involving them. Household membership history is required. No access to former household chat, chores or new unrelated records.
+- `POST /expenses {title,amount,payer_id,split_mode,shares:[{user_id,amount?}]}`: payer must be caller; participants must be current members. `split_mode=equal|custom`; custom totals must match. Self/zero shares are immediately accepted; positive shares owed by others start pending.
+- `POST /expenses/:id/decision {accept,reason?}`: a participant independently accepts/rejects their pending share. Rejection requires a reason. Only accepted amounts enter debt; other participants' decisions never redistribute shares. Payer gets notifications.
+- `POST /expenses/:id/withdraw`: payer withdraws all still-pending shares; accepted shares remain effective. Accepted/rejected/withdrawn decisions cannot be overwritten.
+- `POST /repayments {household_id,from_id,to_id,amount}`: caller must be `from_id`. Submit only after external payment. Amount cannot exceed confirmed direct debt minus pending payments to the same receiver. Partial payment supported. Recipient must remain an open account; historical members can settle after leaving.
+- `POST /repayments/:id/decision {accept,reason?}`: recipient accepts/rejects a pending payment. Rejection requires a reason. Only acceptance reduces debt. If debt changed, an excessive pending payment must be rejected/reviewed, not accepted.
+- `DELETE /expenses/:id`, `DELETE /repayments/:id`: always forbidden for ordinary users.
 
-### Registration policy and extended administration
+No rerouting through third parties. Accepted debts/payments between the same pair net against each other. In-flight mutations are serialized by a PostgreSQL advisory transaction lock. Financial records cannot be edited after submission. Events record creation, decisions, withdrawal and administrator voids. All sums use integer cents. Admin voids can create a refund owed; past decisions and payment history remain visible.
 
-- `GET /auth/registration` is public and returns `registration_enabled` and `allowed_email_domains`. Registration checks the stored policy again inside its database transaction. Domain checks are case-insensitive exact matches; the normalized email domain must equal a listed domain. Empty lists allow every domain. Pausing registration does not block existing accounts from logging in. This does not verify email ownership.
-- `GET/PATCH /admin/settings` reads/updates those same fields. Domain lists accept up to 50 valid domains; updates and audit entries are atomic.
-- `PATCH /admin/users/:id/profile`: `{name,email,current_password}` updates display name/login email. Email uniqueness is enforced. An email change revokes all sessions. The registration domain policy does not restrict administrator edits.
-- `POST /admin/users/:id/password`: `{password,current_password}` sets a new login password with the existing password policy and hashing. All target sessions are revoked; no password/hash is included in audit logs.
-- `POST /admin/users/:id/revoke-sessions`: `{current_password}` revokes every target session without changing the password.
-- `GET /admin/users/:id/impact` lists the target and counts of chores, expenses, and repayments that deletion affects.
-- `DELETE /admin/users/:id`: `{confirmation: targetEmail,current_password}` permanently removes the account and its sessions. It also removes chores assigned/created/completed by that account, expenses paid/created by or split with it (entire expense records including all shares), and repayments involving/created by it. Remaining balances are recalculated from the remaining ledger. Unrelated expenses remain. Self-deletion is prohibited; an active admin is retained. Historic audit entries retain target IDs; deleted actors become anonymous null references.
-- `GET /admin/households/:id/impact` lists the household and affected record/member counts.
-- `DELETE /admin/households/:id`: `{confirmation: householdName,current_password}` dissolves it atomically: clears users' membership, removes all its chores, expenses/shares, and repayments, then removes the household. Member accounts remain usable and can join/create another household.
+## Notifications and conversations
 
-Sensitive operations require the acting administrator's current password and are rate-limited. The UI requires typed confirmation for permanent deletion/dissolution and shows affected counts before proceeding. Counts are a preview; the transaction removes the target's associated records present when it executes. No restore endpoint is provided; recovery requires a pre-operation database backup. Account/session version checks prevent revoked sessions from becoming valid again even if an in-flight request writes an older session. On self email/password/session changes, the UI returns to login.
+- `GET /notifications?before=id`: 50 newest `{items,hasMore,unread}`, household labels and structured translatable event data.
+- `POST /notifications/read {id?}`: own notification or all own notifications. Does not remove audit/financial history.
+- `GET /messages?chore_id=id&before=id`: household chat when no chore specified; completed-chore thread otherwise. Page of 50 in ascending display order, `{items,hasMore}`. Before cursor returns older messages. Reopened chore threads remain readable.
+- `POST /messages {body,anonymous?,chore_id?}`: 1–1000 Unicode code points after trimming. Comments can be added only to completed, nondeleted chores. No limit on total comment count. Twenty posts/reports per minute per user. Muted users cannot post.
+- `GET /chat/unread?after=id`: count/latest incoming household chat messages after local last-seen ID.
+- `POST /messages/:id/report {reason}`: current household only, reason ≤500 characters, one report per reporter/message. Immutable body snapshot; admin notification.
+
+Ordinary responses never include anonymous author IDs/names, even when the viewer is an admin; `mine` only identifies the viewer's own post. Hidden bodies are omitted. Text is React-escaped. HTTPS URLs are clickable with no referrer and no opener; external images are not fetched or embedded automatically. Chat polls every 5 seconds; notifications/ledger every 10 seconds while visible. Chat last-seen is per user/household in local storage; notifications are persistent per user in PostgreSQL.
+
+## Administrator
+
+All routes below require an active administrator with no temporary-password restriction. Mutations recheck roles under the same transaction lock and append `admin_audit`. Privileged identity/report/finance reads are audited too.
+
+- `GET /admin/overview`, `/admin/users?q=&page=`, `/admin/households?q=&page=`, `/admin/audit?page=`: paginated management lists (25/page).
+- `GET/PATCH /admin/settings`: `{registration_enabled,allowed_email_domains}`; exact domains, no wildcard/subdomain matching. This constrains submitted addresses; email ownership verification is not implemented.
+- `POST /admin/users {name,email,password,current_password}`: ordinary account with temporary password; bypass public signup restrictions. No password in response or audit.
+- `PATCH /admin/users/:id {disabled:boolean}` or `{is_admin:boolean}`: one field per request. Cannot change own role/status; retain an active admin. Disabled accounts lose sessions.
+- `PATCH /admin/users/:id/profile {name,email,current_password}`: email changes revoke sessions.
+- `POST /admin/users/:id/password {password,current_password}`: reset to temporary password and revoke sessions.
+- `POST /admin/users/:id/revoke-sessions {current_password}`.
+- `GET /admin/users/:id/impact`, `/admin/households/:id/impact`: records that remain in history plus affected members.
+- `DELETE /admin/users/:id {confirmation:email,current_password}`: close login, remove credentials/email/name, end membership and revoke invites/sessions. Preserve tombstone ID and history; no financial cascade deletion.
+- `PATCH /admin/households/:id {name}`.
+- `POST /admin/households/:id/rotate-invite`: retained endpoint name; now revokes all unused invitations, never creates a static code.
+- `DELETE /admin/households/:id {confirmation:name,current_password}`: archive household, notify/release members, revoke invitations, pause schedules. Preserve financial history and own settlement access.
+- `GET /admin/community/households`: all current/archived household choices.
+- `GET /admin/community/messages?household_id=id&before=id`: all chat/comments, real identities, hidden content, 50/page.
+- `GET /admin/reports?before=id`: all reports including original snapshot and true author, 50/page.
+- `PATCH /admin/reports/:id {status:resolved|dismissed,reason}`: resolve once, retain decision, notify reporter.
+- `POST /admin/messages/:id/hide {reason}`: hide content from members while preserving original for moderation. Notify author.
+- `POST /admin/users/:id/mute {hours,reason}`: 0–168 hours; zero unmutes; notify user.
+- `GET /admin/finance?household_id=id`: full ledger and events for review.
+- `POST /admin/finance/expenses/:id/void {reason,current_password}` or `/repayments/:id/void`: void once, recalculate balances, notify parties and preserve before-state in financial history. Never delete the underlying record.

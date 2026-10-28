@@ -4,15 +4,20 @@ A responsive roommate coordination app for CS 409. React + Vite frontend, JavaSc
 
 Live: https://dwelltogether.bloomintoyou.org
 
-## Features
+## Features — v2
 
-- Register, log in, and log out; create one household or join with a private invitation code.
-- Personal dashboard showing assigned chores, overdue tasks, and an explicitly labeled net balance.
-- Create/edit/delete chores with assignee, due date, notes, and shared completion history. Complete/reopen chores, with an Undo notification.
-- Record expenses paid by any household member; select participants and split equally or enter individual amounts. Review shares before saving.
-- Household balances and suggested repayments. Record money paid outside the app; no payment processing.
-- Expense detail and creator-only deletion; creator-only repayment deletion to correct mistakes.
-- Responsive navigation, native keyboard-accessible dialogs, form validation, empty states, loading states, and error feedback.
+- English / Simplified Chinese; browser-language detection and persistent manual switching.
+- Signup controls, sessions, account management, admin-created users with mandatory temporary-password change.
+- Single-use invitations with configurable expiry, revocation, redemption history and join notifications.
+- Leave a household without losing personal settlement history; revoke invites and release unfinished chores.
+- One-off and recurring chores (1–52 weeks), occurrence-specific comments, future schedule edits, pause/resume, completion/reopen and household notifications.
+- Household text chat and completed-chore comments, optional anonymity, HTTPS links, 1000 Unicode-character limit, unread counts and reports. Administrators can inspect identities, hide content, review reports and mute accounts.
+- Self-paid shared expenses, exact equal/custom split preview, independent participant acceptance/rejection, withdrawal of pending shares.
+- Direct pairwise debts, partial external payment records and recipient confirmation; pending payment reservations prevent overpayment.
+- Permanent financial history, reasoned admin voids, archived households and anonymized closed accounts.
+- Responsive navigation, keyboard-accessible dialogs, validation, empty/loading/error states.
+
+The original stage is tagged `stage1-before-collaboration-v2`. See [upgrade/rollback](docs/UPGRADE_V2.md) for protected backups and database switching. Version 2 requires a fresh database; it deliberately rejects the legacy schema instead of silently starting against it.
 
 ## Local development
 
@@ -31,8 +36,8 @@ Keep `APP_ORIGIN` exactly equal to the browser origin (including port). Producti
 
 Use a separate database; tests create households and accounts.
 
-1. Create `dwelltogether_test` and a `.env.test` with its database URL, a test session secret, `NODE_ENV=test`, `APP_ORIGIN=http://127.0.0.1:3001`, and `PORT=3001`.
-2. `npm run build`
+1. Create a fresh v2 `dwelltogether_v2_test` and a `.env.test` with its database URL, a test session secret, `NODE_ENV=test`, `APP_ORIGIN=http://127.0.0.1:3001`, and `PORT=3001`.
+2. `npm run build -- --outDir /tmp/dwell-v2-dist --emptyOutDir` and set `STATIC_DIR=/tmp/dwell-v2-dist` in `.env.test` to avoid replacing the live frontend.
 3. `node --env-file=.env.test server/index.js` in another terminal.
 4. `npm test` runs monetary invariants and real-database API integration tests.
 5. `npx playwright install --with-deps chromium`
@@ -45,7 +50,7 @@ Browser screenshots from the test environment are saved in `docs/desktop-overvie
 - `src/main.jsx`, `src/style.css`: React interface and responsive design.
 - `server/index.js`: REST API, authentication, household access, and static frontend hosting.
 - `server/schema.sql`: PostgreSQL schema and indexes, initialized idempotently.
-- `server/money.js`: integer-cent parsing, equal splitting, and suggested transfers.
+- `server/money.js`: integer-cent parsing and equal splitting. Pairwise balances are calculated in `server/domain.js`; the legacy transfer helper is not used by v2.
 - `tests/`: monetary invariants, API authorization and lifecycle tests, browser workflows.
 - `deploy/`: service, nginx, and backup configuration.
 - `docs/API.md`: endpoint contract and permission rules.
@@ -56,9 +61,11 @@ Browser screenshots from the test environment are saved in `docs/desktop-overvie
 
 Passwords are bcrypt hashed with cost 12; plaintext passwords never enter the database. Sessions are stored in PostgreSQL, regenerated at login, and destroyed at logout. Production cookies are Secure, HttpOnly, SameSite=Lax. Mutating API calls require a custom request header and matching Origin when supplied. No cross-origin access is enabled. Auth routes and all API routes are rate-limited. Helmet supplies browser security headers. Queries are parameterized; household-scoped predicates and server-side membership checks protect records.
 
-Every amount is an integer number of USD cents. Equal splits distribute any remainder one cent at a time in participant order; the preview uses the same rule. Custom shares must exactly equal the total. Expenses and shares are saved atomically. Positive balance means a member is owed money, negative means they owe money. Suggested transfers settle the net household balance; they may differ from the original purchase payer. Repayments update the ledger without moving money.
+Every amount is an integer number of USD cents. Equal splitting allocates remaining cents in participant order; custom shares must match the total. Only accepted shares create debts and only accepted payments reduce them. Balances are calculated directly between the original parties, without routing debts through other roommates. Transactions serialize financial decisions and membership changes. Pending repayments reserve the available direct debt.
 
-All household members can manage chores and create expenses; the creator can delete an expense or repayment. You can only record a repayment if you are its payer or recipient. Invitations grant household membership and must be shared privately. No email verification/password recovery, membership removal, recurring chores, notifications, currency conversion, or real payments are included in the proposal scope.
+Users cannot delete financial records. Admins may void them with a reason, keeping original events and notifying parties. Closing an account anonymizes its profile and retains a stable historical ID; archiving a household releases members while preserving their own settlements. Historical members cannot read the former household's chat or chores. Admin-specific identity inspection is audited; normal APIs omit anonymous author identities.
+
+Chore schedules run every minute using America/Chicago calendar dates and generate independent occurrences; a unique series/date constraint prevents duplicates. Chat refreshes every five seconds and notifications/ledger every ten seconds while visible. Chat supports clickable HTTPS links, without fetching external images. No actual payment processing, email ownership verification or email password-recovery service is configured.
 
 ## Production operations
 
@@ -75,7 +82,7 @@ Course evaluation, peer feedback, video recording, and repository sharing still 
 
 ## Administrator panel
 
-Open `/admin` after signing in with an administrator account, or use **Admin panel** in the sidebar (also available during household onboarding). The panel includes searchable, paginated user and household lists, system counts, role changes, disable/enable, household rename, invitation reset, and a paginated audit log. Changes require an in-app confirmation. Disabling a user preserves their records but revokes their sessions. Ordinary users receive HTTP 403 from admin endpoints.
+Open `/admin` after signing in with an administrator account, or use **Admin panel** in the sidebar (also available during household onboarding). The panel includes searchable, paginated user and household lists, system counts, role changes, disable/enable, household rename, unused-invitation revocation, and a paginated audit log. Changes require an in-app confirmation. Disabling a user preserves their records but revokes their sessions. Ordinary users receive HTTP 403 from admin endpoints.
 
 To bootstrap a specifically authorized, already registered account from the server:
 
@@ -101,6 +108,10 @@ The **Registration settings** tab can pause signup or restrict it to listed emai
 
 Admins can edit a user's display name and email, reset the login password, or sign out all devices. Credential changes and session revocation require the acting admin's current password. Passwords are hashed and never written to audit records. Changing the current admin's own email/password or revoking their sessions returns them to login.
 
-Admins can permanently delete an account or dissolve a household after reviewing record counts and entering the target email/household name and their own password. Account deletion removes all records involving that user, including entire shared expenses; other members' balances are recalculated. Unrelated records are retained. Household dissolution deletes the entire household ledger and chores but retains member accounts with no household. These operations cannot be undone in the UI. No production accounts or households are removed merely by deploying these features.
+Administrators can close/anonymize accounts and archive households after reviewing preserved record counts and confirming their own password and the target identity. These operations retain financial/audit history; they never cascade-delete shared expenses. The dedicated stage 1 archive preserves the original test dataset, while v2 starts with only the authorized administrator account.
 
-The administrator audit log records registration settings, profile changes, password resets, sign-outs, deletions, and dissolutions. Deleted administrator identities become anonymous references rather than breaking the log. See `docs/API.md` for precise deletion semantics and request formats.
+## Collaboration and financial administration
+
+From **Admin panel → Community, finance & create user**, administrators can create ordinary accounts, inspect all household chats/comments (including original anonymous identities), review reports, hide messages, mute/unmute users and inspect/void financial records. Accesses to identity/report/financial review screens are audited. Each record void requires a reason and current administrator password. Regular account/profile/password controls and registration settings remain in `/admin`.
+
+The interface explains anonymity to members before they post. Report reasons and original message snapshots are retained. Closing an account removes its login credentials and profile email/name, but does not scrub user-authored text or audit evidence. See [API contracts](docs/API.md) and [verification](docs/VERIFICATION.md).

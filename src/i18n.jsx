@@ -93,19 +93,27 @@ export function LanguageSwitch() {
 }
 export function auditLabel(action) {
   const labels = {
+    "user.create": "User created",
+    "community.read": "Messages and identities inspected",
+    "reports.read": "Reports inspected",
+    "report.handle": "Report reviewed",
+    "message.hide": "Message hidden",
+    "user.mute": "Posting permissions updated",
+    "finance.read": "Financial history inspected",
+    "finance.void": "Financial record voided",
     "user.disable": "Account disabled",
     "settings.registration": "Registration settings changed",
     "user.profile": "Account profile updated",
     "user.password_reset": "Login password reset",
     "user.revoke_sessions": "All sessions signed out",
-    "user.delete": "Account permanently deleted",
+    "user.delete": "Account closed and anonymized",
     "household.dissolve": "Household dissolved",
     "user.enable": "Account enabled",
     "user.promote": "Administrator access granted",
     "user.demote": "Administrator access removed",
     "user.bootstrap_admin": "Initial administrator access granted",
     "household.rename": "Household renamed",
-    "household.rotate_invite": "Invitation code reset",
+    "household.rotate_invite": "Unused invitations revoked",
   };
   return t(labels[action] || action);
 }

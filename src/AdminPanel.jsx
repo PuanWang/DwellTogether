@@ -79,13 +79,13 @@ export default function AdminPanel({ api, user }) {
       setAction({
         title: t(
           resource === "users"
-            ? "Permanently delete account?"
+            ? "Close and anonymize account?"
             : "Dissolve household?",
         ),
         description: t(
           resource === "users"
-            ? "This permanently removes the account and every chore, expense and repayment involving it, including shared expense records. Other members’ balances will be recalculated. This cannot be undone."
-            : "This permanently removes all household chores, expenses and repayments. Members keep their accounts and can create or join another household. This cannot be undone.",
+            ? "This closes the login account, anonymizes its profile and ends its membership. Financial history is preserved. This cannot be undone."
+            : "This archives the household and releases its members. Financial history is preserved and former members can still settle their own debts.",
         ),
         secure: true,
         counts: preview.counts,
@@ -119,6 +119,9 @@ export default function AdminPanel({ api, user }) {
           <div>
             <div className="eyebrow">{t("TAKE CARE OF THE COMMUNITY")}</div>
             <h1>{t("Admin panel")}</h1>
+            <a className="button secondary" href="/admin/community">
+              {t("Community, finance & create user")}
+            </a>
             <p>
               {t(
                 "Manage accounts and households, with a clear record of every change.",
@@ -278,7 +281,11 @@ export default function AdminPanel({ api, user }) {
                                     "badge " + (item.disabled ? "red" : "green")
                                   }
                                 >
-                                  {item.disabled ? t("Disabled") : t("Active")}
+                                  {item.deleted_at
+                                    ? t("Closed")
+                                    : item.disabled
+                                      ? t("Disabled")
+                                      : t("Active")}
                                 </span>
                               </div>
                             </div>
@@ -290,7 +297,7 @@ export default function AdminPanel({ api, user }) {
                                 self={item.id === user.id}
                                 busy={busy}
                               />
-                              {item.id !== user.id && (
+                              {item.id !== user.id && !item.deleted_at && (
                                 <>
                                   <button
                                     className="button secondary"
@@ -342,7 +349,14 @@ export default function AdminPanel({ api, user }) {
                         ) : tab === "households" ? (
                           <>
                             <div>
-                              <h3>{item.name}</h3>
+                              <h3>
+                                {item.name}{" "}
+                                {item.archived_at && (
+                                  <span className="badge neutral">
+                                    {t("Archived")}
+                                  </span>
+                                )}
+                              </h3>
                               <p>
                                 {item.members}
                                 {" " + t("members \xB7") + " "}
@@ -377,9 +391,9 @@ export default function AdminPanel({ api, user }) {
                                 className="button secondary"
                                 onClick={() =>
                                   setAction({
-                                    title: t("Reset invitation code?"),
+                                    title: t("Revoke all unused invitations?"),
                                     description: t(
-                                      "The old code for {0} will stop working. Existing members stay in the household and can share the new code from their Household page.",
+                                      "All unused invitations for {0} will stop working. Members can generate new invitations.",
                                       [item.name],
                                     ),
                                     path: `/admin/households/${item.id}/rotate-invite`,
@@ -387,7 +401,7 @@ export default function AdminPanel({ api, user }) {
                                   })
                                 }
                               >
-                                {t("Reset invite code")}
+                                {t("Revoke invitations")}
                               </button>
                               <button
                                 className="button danger-outline"
@@ -421,9 +435,9 @@ export default function AdminPanel({ api, user }) {
                                 {auditValue(item.details.after)}
                               </p>
                             )}
-                            {item.details.deleted_records && (
+                            {item.details.preserved_records && (
                               <ImpactSummary
-                                counts={item.details.deleted_records}
+                                counts={item.details.preserved_records}
                               />
                             )}
                             {item.details.sessions_revoked && (

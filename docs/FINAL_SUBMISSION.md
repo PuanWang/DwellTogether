@@ -34,8 +34,12 @@ No remote repository was supplied, so this directory is prepared as a local Git 
 | 0:20–0:45 | New member joins using an invite code                        | “Alex creates a household and shares a private code with Sam. Their household records are accessible only to its members.”                                 |
 | 0:45–1:15 | Assign “Buy trash bags”; complete and demonstrate Undo       | “Each chore has a person and a date. Sam sees the next task, completes it, and can correct a mistake without losing the task.”                             |
 | 1:15–1:50 | Record $10.01; show equal shares and custom split validation | “Alex records a purchase and checks everyone's exact share before saving. Custom amounts are supported when equal splitting isn't appropriate.”            |
-| 1:50–2:15 | Show balance and repayment                                   | “Plain-language balances tell each roommate what they owe. Once Sam pays outside the app, the repayment record brings the balance up to date.”             |
+| 1:50–2:15 | Show balance and repayment                                   | “Plain-language balances tell each roommate what they owe. Participants confirm their own shares. Once Sam pays outside the app and the recipient confirms receipt, the repayment updates the balance.”             |
 | 2:15–2:35 | Phone layout and actual peer-evaluation before/after         | Explain a real observed problem, the implemented change, and how the retest went. Replace this segment with genuine evidence after evaluation.             |
 | 2:35–2:45 | Dashboard                                                    | “A little less coordinating, a little more living — a focused tool for the home we share.”                                                                 |
 
 Use fictional demo accounts in a separate household. Avoid displaying passwords, private invitation codes for real households, or personal bills in the final public recording.
+
+## V2 scope
+
+The owner-approved v2 adds recurring chores, comments/chat/moderation, single-use invitations, leaving households, notifications and confirmed financial workflows. See `API.md` for behavior and `VERIFICATION.md` for tested coverage. Source remains local until the owner selects/authorizes the remote push.

@@ -1,0 +1,952 @@
+import React, { useState, useEffect, useCallback } from "react";
+import { t, locale, LanguageSwitch } from "./i18n.jsx";
+import "./community.css";
+export const cash = (n) =>
+  new Intl.NumberFormat(locale(), {
+    style: "currency",
+    currency: "USD",
+  }).format((n || 0) / 100);
+export const when = (d) => (d ? new Date(d).toLocaleString(locale()) : "—");
+export function useFeed(api, url, interval = 0) {
+  const [data, setData] = useState(null),
+    [error, setError] = useState("");
+  const reload = useCallback(async () => {
+    try {
+      const d = await api(url);
+      setData(d);
+      setError("");
+      return d;
+    } catch (e) {
+      setError(e.message);
+    }
+  }, [api, url]);
+  useEffect(() => {
+    setData(null);
+    reload();
+    const tick = interval
+      ? setInterval(() => {
+          if (!document.hidden) reload();
+        }, interval)
+      : null;
+    return () => clearInterval(tick);
+  }, [reload, interval]);
+  return { data, error, reload, setError };
+}
+export function ErrorBox({ error }) {
+  return error ? (
+    <p className="form-error" role="alert">
+      {t(error)}
+    </p>
+  ) : null;
+}
+export function Input({ label, ...props }) {
+  return (
+    <label className="field">
+      <span>{t(label)}</span>
+      <input {...props} />
+    </label>
+  );
+}
+export function Action({
+  api,
+  url,
+  method = "POST",
+  body = {},
+  after,
+  children,
+  label = "Confirm",
+  danger = false,
+}) {
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  return (
+    <form
+      className="action-form"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        setBusy(true);
+        setError("");
+        try {
+          await api(url, method, {
+            ...body,
+            ...Object.fromEntries(new FormData(form)),
+          });
+          form.reset();
+          await after?.();
+        } catch (e) {
+          setError(e.message);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {children}
+      <ErrorBox error={error} />
+      <button
+        className={"button " + (danger ? "danger-outline" : "secondary")}
+        disabled={busy}
+      >
+        {t(busy ? "Saving…" : label)}
+      </button>
+    </form>
+  );
+}
+export function Standalone({ title, children }) {
+  return (
+    <div className="community-shell">
+      <div className="community-links">
+        <a href="/">{t("Back to home")}</a>
+        <a href="/settlements">{t("Settlements")}</a>
+        <a href="/notifications">{t("Notifications")}</a>
+        <a href="/account">{t("Account")}</a>
+      </div>
+      <h1>{t(title)}</h1>
+      {children}
+    </div>
+  );
+}
+export function PasswordChange({ api, forced = false }) {
+  return (
+    <Standalone title={forced ? "Change your temporary password" : "Account"}>
+      <p>
+        {t(
+          "Changing your password signs out all sessions. Log in again with your new password.",
+        )}
+      </p>
+      <Action
+        api={api}
+        url="/auth/password"
+        after={() => window.location.assign("/")}
+        label="Change password"
+      >
+        <Input
+          label="Current password"
+          type="password"
+          name="current_password"
+          required
+          autoComplete="current-password"
+        />
+        <Input
+          label="New password"
+          type="password"
+          name="password"
+          required
+          minLength={10}
+          autoComplete="new-password"
+        />
+      </Action>
+    </Standalone>
+  );
+}
+const kinds = {
+  "member.joined": "{0} joined the household.",
+  "member.left": "{0} left the household.",
+  "household.archived": "Household archived: {0}",
+  "chore.created": "{0} created a chore: {1}",
+  "chore.recurring": "Scheduled chore created: {1}",
+  "chore.updated": "{0} updated a chore: {1}",
+  "chore.deleted": "{0} removed a chore: {1}",
+  "chore.completed": "{0} completed a chore: {1}",
+  "chore.reopened": "{0} reopened a chore: {1}",
+  "chore.schedule": "{0} changed the schedule: {1}",
+  "expense.request": "{0} requests your confirmation: {1}",
+  "expense.accepted": "{0} accepted the expense: {1}",
+  "expense.rejected": "{0} rejected the expense: {1}",
+  "expense.withdrawn": "{0} withdrew the pending request: {1}",
+  "expense.created": "Expense submitted",
+  "expense.void": "Expense voided: {1}",
+  "payment.request": "{0} submitted a payment: {2}",
+  "payment.created": "Payment submitted",
+  "payment.accepted": "Payment accepted",
+  "payment.rejected": "Payment rejected",
+  "payment.void": "Payment voided",
+  "report.created": "A message was reported.",
+  "report.handled": "Your report has been reviewed.",
+  "message.hidden": "Your message was hidden.",
+  "account.muted": "Posting permissions updated.",
+};
+export function EventText({ item }) {
+  const d = item.data || {};
+  return (
+    <>
+      <strong>
+        {t(kinds[item.kind] || item.kind, [
+          d.name || item.actor_name || "",
+          d.title || "",
+          cash(d.amount),
+        ])}
+      </strong>
+      {item.kind.startsWith("payment.") && d.amount !== undefined && (
+        <p>
+          {d.name} · {cash(d.amount)}
+        </p>
+      )}
+      {d.inviter && (
+        <p>
+          {t("Invited by")}: {d.inviter}
+        </p>
+      )}
+      {d.reason && (
+        <p>
+          {t("Reason")}: {d.reason}
+        </p>
+      )}
+      {d.status && <p>{t(d.status)}</p>}
+      {d.hours !== undefined && (
+        <p>
+          {t("Hours")}: {d.hours}
+        </p>
+      )}
+      {d.before && item.kind === "chore.updated" && (
+        <p>
+          {d.before.title} ({d.before.due_date}) → {d.after.title} (
+          {d.after.due_date})<br />
+          {t("Notes")}: {d.before.notes || "—"} → {d.after.notes || "—"}
+          <br />
+          {t("Assigned to")}: {d.before.assignee_name || t("Unassigned")} →{" "}
+          {d.after.assignee_name || t("Unassigned")}
+        </p>
+      )}
+      <small>{when(item.created_at)}</small>
+    </>
+  );
+}
+export function Notifications({ api }) {
+  const [before, setBefore] = useState("");
+  const { data, error, reload } = useFeed(
+    api,
+    "/notifications" + (before ? "?before=" + before : ""),
+    10000,
+  );
+  return (
+    <section className="v2-panel">
+      <h2>
+        {t("Notifications")} {data && `(${data.unread})`}
+      </h2>
+      <ErrorBox error={error} />
+      <Action
+        api={api}
+        url="/notifications/read"
+        after={reload}
+        label="Mark all read"
+      />
+      {data?.items.map((n) => (
+        <article
+          className={"v2-record " + (!n.read_at ? "unread" : "")}
+          key={n.id}
+        >
+          <EventText item={n} />
+          {n.data.expense_id ||
+          n.data.repayment_id ||
+          n.kind.startsWith("payment.") ||
+          n.kind.startsWith("expense.") ? (
+            <p>
+              <a href={"/settlements?household_id=" + n.household_id}>
+                {t("View financial history")}
+              </a>
+            </p>
+          ) : null}
+          {!n.read_at && (
+            <Action
+              api={api}
+              url="/notifications/read"
+              body={{ id: n.id }}
+              after={reload}
+              label="Mark read"
+            />
+          )}
+        </article>
+      ))}
+      {data && !data.items.length && <p>{t("Nothing here yet.")}</p>}
+      <Pagination
+        data={data}
+        reset={() => setBefore("")}
+        next={() => setBefore(data.items.at(-1).id)}
+      />
+    </section>
+  );
+}
+export function Pagination({ data, reset, next }) {
+  return (
+    <div className="v2-actions">
+      <button className="button secondary" onClick={reset}>
+        {t("Latest")}
+      </button>
+      {data?.hasMore && (
+        <button className="button secondary" onClick={next}>
+          {t("Older")}
+        </button>
+      )}
+    </div>
+  );
+}
+export function Badges({ api, user, chat = false }) {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const key = `dwell.chat.${user.id}.${user.household_id}`;
+        const d = await api(
+          chat
+            ? "/chat/unread?after=" + (localStorage.getItem(key) || 0)
+            : "/notifications",
+        );
+        setCount(chat ? d.count : d.unread);
+      } catch {}
+    };
+    load();
+    const timer = setInterval(load, 10000);
+    return () => clearInterval(timer);
+  }, [api, user.id, user.household_id, chat]);
+  return count > 0 ? <span className="nav-count">{count}</span> : null;
+}
+export function Invitations({ api, user, after }) {
+  const [before, setBefore] = useState("");
+  const { data, error, reload } = useFeed(
+    api,
+    "/invitations" + (before ? "?before=" + before : ""),
+    10000,
+  );
+  return (
+    <section className="v2-panel">
+      <h2>{t("Single-use invitations")}</h2>
+      <p>
+        {t(
+          "Generate a new code for each roommate. Only one person can use each code.",
+        )}
+      </p>
+      <ErrorBox error={error} />
+      <Action
+        api={api}
+        url="/invitations"
+        after={() => {
+          setBefore("");
+          reload();
+        }}
+        label="Generate invitation"
+      >
+        <Input
+          label="Valid for (hours)"
+          name="hours"
+          type="number"
+          min={1}
+          max={168}
+          defaultValue={24}
+          required
+        />
+      </Action>
+      {data?.map((i) => (
+        <article className="v2-record" key={i.id}>
+          <code className="invite-token">{i.code}</code>
+          <p>{i.household_name}</p>
+          <p>
+            {t("Created by")}: {user.name} · {when(i.created_at)}
+          </p>
+          <p>
+            {t("Expires")}: {when(i.expires_at)}
+          </p>
+          {i.used_at ? (
+            <p>
+              {t("Used by")}: {i.used_by_name} · {when(i.used_at)}
+            </p>
+          ) : i.revoked_at ? (
+            <p>
+              {t("Revoked")} · {when(i.revoked_at)}
+            </p>
+          ) : new Date(i.expires_at) < new Date() ? (
+            <p>{t("Expired")}</p>
+          ) : (
+            <Action
+              api={api}
+              url={"/invitations/" + i.id}
+              method="DELETE"
+              after={reload}
+              label="Revoke invitation"
+              danger
+            />
+          )}
+        </article>
+      ))}
+      <Pagination
+        data={{ hasMore: data?.length === 50 }}
+        reset={() => setBefore("")}
+        next={() => setBefore(data.at(-1).id)}
+      />
+      <hr />
+      <h3>{t("Leave household")}</h3>
+      <p>
+        {t(
+          "Unused invitations you created will expire. Unfinished chores become unassigned. Your financial history and outstanding debts remain available in Settlements.",
+        )}
+      </p>
+      <Action
+        api={api}
+        url="/household/leave"
+        after={after}
+        label="Leave household"
+        danger
+      >
+        <label>
+          <input type="checkbox" required />{" "}
+          {t("I understand and want to leave.")}
+        </label>
+      </Action>
+    </section>
+  );
+}
+function LinkText({ body }) {
+  return (
+    <div className="message-body">
+      {body.split(/(https:\/\/[^\s<>]+)/g).map((s, i) =>
+        /^https:\/\//.test(s) ? (
+          <a
+            key={i}
+            href={s}
+            target="_blank"
+            rel="noopener noreferrer"
+            referrerPolicy="no-referrer"
+          >
+            {s}
+          </a>
+        ) : (
+          <React.Fragment key={i}>{s}</React.Fragment>
+        ),
+      )}
+    </div>
+  );
+}
+export function Chat({ api, user, chore }) {
+  const [before, setBefore] = useState(""),
+    [report, setReport] = useState(null),
+    [body, setBody] = useState(""),
+    [anon, setAnon] = useState(false),
+    [busy, setBusy] = useState(false);
+  const query = new URLSearchParams();
+  if (chore) query.set("chore_id", chore.id);
+  if (before) query.set("before", before);
+  const { data, error, reload, setError } = useFeed(
+    api,
+    "/messages?" + query,
+    5000,
+  );
+  useEffect(() => {
+    try {
+      if (!chore && !before && data?.items.length) {
+        const key = `dwell.chat.${user.id}.${user.household_id}`;
+        localStorage.setItem(
+          key,
+          String(
+            Math.max(
+              Number(localStorage.getItem(key) || 0),
+              data.items.at(-1).id,
+            ),
+          ),
+        );
+      }
+    } catch {}
+  }, [data, chore, before, user.id, user.household_id]);
+  return (
+    <section className="v2-panel">
+      <h2>
+        {chore ? t("Comments") + " · " + chore.title : t("Household chat")}
+      </h2>
+      <p>
+        {t(
+          "Text and HTTPS links only. Anonymous posts hide your identity from roommates, but administrators can see who posted them.",
+        )}
+      </p>
+      <ErrorBox error={error} />
+      <Pagination
+        data={data}
+        reset={() => setBefore("")}
+        next={() => setBefore(data.items[0].id)}
+      />
+      <div className="chat-feed" aria-live="polite">
+        {data?.items.map((m) => (
+          <article className="v2-record" key={m.id}>
+            <div className="v2-actions">
+              <strong>
+                {m.anonymous ? t("Anonymous") : m.author_name}
+                {m.mine ? " · " + t("You") : ""}
+              </strong>
+              <small>{when(m.created_at)}</small>
+            </div>
+            {m.hidden_at ? (
+              <p>{t("This message was hidden by an administrator.")}</p>
+            ) : (
+              <LinkText body={m.body} />
+            )}
+            <button
+              className="text-button"
+              onClick={() => setReport(report === m.id ? null : m.id)}
+            >
+              {t("Report")}
+            </button>
+            {report === m.id && (
+              <Action
+                api={api}
+                url={"/messages/" + m.id + "/report"}
+                after={() => {
+                  setReport(null);
+                  reload();
+                }}
+                label="Submit report"
+              >
+                <Input label="Reason" name="reason" maxLength={500} required />
+              </Action>
+            )}
+          </article>
+        ))}
+      </div>
+      {(!chore || chore.completed_at) && (
+        <form
+          className="action-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setBusy(true);
+            try {
+              await api("/messages", "POST", {
+                body,
+                anonymous: anon,
+                chore_id: chore?.id,
+              });
+              setBody("");
+              setBefore("");
+              await reload();
+            } catch (e) {
+              setError(e.message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <label className="field">
+            <span>{t("Message")}</span>
+            <textarea
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              required
+              rows={3}
+            />
+          </label>
+          <small>{[...body].length}/1000</small>
+          <label>
+            <input
+              type="checkbox"
+              checked={anon}
+              onChange={(e) => setAnon(e.target.checked)}
+            />{" "}
+            {t("Post anonymously")}
+          </label>
+          <button
+            className="button primary"
+            disabled={busy || [...body.trim()].length > 1000 || !body.trim()}
+          >
+            {t("Send")}
+          </button>
+        </form>
+      )}
+    </section>
+  );
+}
+export function Schedules({ api, series, after, members }) {
+  return (
+    <section className="v2-panel">
+      <h2>{t("Recurring chores")}</h2>
+      <p>
+        {t(
+          "Each occurrence has its own completion and comments. Dates follow the household time zone (America/Chicago), independent of when the previous chore was completed.",
+        )}
+      </p>
+      {series?.map((s) => (
+        <article className="v2-record" key={s.id}>
+          <strong>{s.title}</strong>
+          <p>
+            {t("Every {0} weeks", [s.every_weeks])} · {t("Next due")}:{" "}
+            {String(s.next_due).slice(0, 10)} ·{" "}
+            {t(s.active ? "Active" : "Paused")}
+          </p>
+          <details>
+            <summary>{t("Edit future schedule")}</summary>
+            <Action
+              api={api}
+              url={"/series/" + s.id}
+              method="PATCH"
+              after={after}
+              label="Save changes"
+            >
+              <Input
+                label="Title"
+                name="title"
+                defaultValue={s.title}
+                maxLength={120}
+                required
+              />
+              <Input
+                label="Notes"
+                name="notes"
+                defaultValue={s.notes}
+                maxLength={1000}
+              />
+              <label className="field">
+                <span>{t("Assigned to")}</span>
+                <select name="assignee_id" defaultValue={s.assignee_id || ""}>
+                  <option value="">{t("Unassigned")}</option>
+                  {members
+                    .filter((m) => m.active)
+                    .map((m) => (
+                      <option value={m.id} key={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <Input
+                label="Next due"
+                type="date"
+                name="next_due"
+                defaultValue={String(s.next_due).slice(0, 10)}
+                required
+              />
+              <Input
+                label="Repeat every (weeks)"
+                type="number"
+                name="every_weeks"
+                min={1}
+                max={52}
+                defaultValue={s.every_weeks}
+                required
+              />
+            </Action>
+          </details>
+          <Action
+            api={api}
+            url={"/series/" + s.id}
+            method="PATCH"
+            body={{ active: !s.active }}
+            after={after}
+            label={s.active ? "Pause" : "Resume"}
+          />
+        </article>
+      ))}
+    </section>
+  );
+}
+function Decision({ api, url, after }) {
+  const [reject, setReject] = useState(false);
+  return (
+    <div>
+      <div className="v2-actions">
+        <Action
+          api={api}
+          url={url}
+          body={{ accept: true }}
+          after={after}
+          label="Accept"
+        />
+        <button className="button secondary" onClick={() => setReject(!reject)}>
+          {t("Reject")}
+        </button>
+      </div>
+      {reject && (
+        <Action
+          api={api}
+          url={url}
+          body={{ accept: false }}
+          after={after}
+          label="Reject"
+          danger
+        >
+          <Input label="Reason" name="reason" required maxLength={500} />
+        </Action>
+      )}
+    </div>
+  );
+}
+export function Ledger({ api, user, onAdd, admin = false, householdId }) {
+  const [hid, setHid] = useState(
+      householdId ||
+        new URLSearchParams(location.search).get("household_id") ||
+        "",
+    ),
+    [peer, setPeer] = useState("");
+  const {
+    data: d,
+    error,
+    reload,
+  } = useFeed(
+    api,
+    admin
+      ? "/admin/finance?household_id=" + householdId
+      : "/ledger" + (hid ? "?household_id=" + hid : ""),
+    admin ? 0 : 10000,
+  );
+  const name = (id) => d?.members.find((m) => m.id === id)?.name || "#" + id;
+  const showExpense = (e) =>
+    !peer ||
+    e.payer_id === Number(peer) ||
+    e.shares.some((s) => s.user_id === Number(peer));
+  const showPayment = (p) =>
+    !peer || p.from_id === Number(peer) || p.to_id === Number(peer);
+  return (
+    <section className="v2-panel">
+      <div className="v2-actions">
+        <h2>{t("Settlements")}</h2>
+        {onAdd && (
+          <button className="button primary" onClick={onAdd}>
+            {t("Add expense")}
+          </button>
+        )}
+      </div>
+      <p>
+        {t(
+          "Only accepted shares create debts. Only accepted payments reduce them. Rejected shares are never reassigned. No money moves through this app.",
+        )}
+      </p>
+      <ErrorBox error={error} />
+      {!admin && d?.groups.length > 0 && (
+        <label className="field">
+          <span>{t("Household")}</span>
+          <select
+            value={hid || d.household_id}
+            onChange={(e) => {
+              setHid(e.target.value);
+              setPeer("");
+            }}
+          >
+            {d.groups.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+                {g.archived_at ? " · " + t("Archived") : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {d && (
+        <>
+          <h3>{t("Confirmed balances")}</h3>
+          <div className="v2-actions">
+            {d.balances.map((b) => (
+              <button
+                className="button secondary"
+                key={b.id}
+                onClick={() => setPeer(b.id === user.id ? "" : String(b.id))}
+              >
+                {name(b.id)}: {b.balance < 0 ? t("Owes") : t("Is owed")}{" "}
+                {cash(Math.abs(b.balance))}
+              </button>
+            ))}
+          </div>
+          <label className="field">
+            <span>{t("View relationship with")}</span>
+            <select value={peer} onChange={(e) => setPeer(e.target.value)}>
+              <option value="">{t("All members")}</option>
+              {d.members
+                .filter((m) => m.id !== user.id)
+                .map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                    {!m.active ? " · " + t("Former member") : ""}
+                  </option>
+                ))}
+            </select>
+          </label>
+          {d.transfers.filter(showPayment).map((p) => {
+            const reserved = d.repayments
+                .filter(
+                  (x) =>
+                    x.from_id === p.from_id &&
+                    x.to_id === p.to_id &&
+                    x.status === "pending",
+                )
+                .reduce((n, x) => n + x.amount, 0),
+              available = Math.max(0, p.amount - reserved);
+            return (
+              <article className="v2-record" key={p.from_id + ":" + p.to_id}>
+                <button
+                  className="text-button"
+                  onClick={() =>
+                    setPeer(String(p.from_id === user.id ? p.to_id : p.from_id))
+                  }
+                >
+                  {name(p.from_id)} → {name(p.to_id)}: {cash(p.amount)}
+                </button>
+                {!admin &&
+                  p.from_id === user.id &&
+                  available > 0 &&
+                  !d.members.find((m) => m.id === p.to_id)?.deleted && (
+                    <Action
+                      api={api}
+                      url="/repayments"
+                      key={available}
+                      body={{
+                        from_id: user.id,
+                        to_id: p.to_id,
+                        household_id: d.household_id,
+                      }}
+                      after={reload}
+                      label="Submit payment"
+                    >
+                      <p>
+                        {t(
+                          "Submit only after paying outside this app. The recipient must confirm receipt.",
+                        )}
+                      </p>
+                      <Input
+                        label="Amount (USD)"
+                        name="amount"
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        max={(available / 100).toFixed(2)}
+                        defaultValue={(available / 100).toFixed(2)}
+                        required
+                      />
+                    </Action>
+                  )}
+                {reserved > 0 && (
+                  <p>
+                    {t("Awaiting payment confirmation")}: {cash(reserved)}
+                  </p>
+                )}
+              </article>
+            );
+          })}
+          {!d.transfers.filter(showPayment).length && (
+            <p>{t("No confirmed debts.")}</p>
+          )}
+          <h3>{t("Expense requests")}</h3>
+          {d.expenses.filter(showExpense).map((e) => (
+            <article className="v2-record" key={e.id}>
+              <h4>
+                #{e.id} {e.title} · {cash(e.amount)}
+              </h4>
+              <p>
+                {t("Paid by")}: {name(e.payer_id)} · {when(e.created_at)}
+              </p>
+              {e.voided_at && (
+                <p>
+                  {t("Voided")}: {e.void_reason}
+                </p>
+              )}
+              {e.shares.map((s) => (
+                <div className="ledger-share" key={s.user_id}>
+                  <p>
+                    {name(s.user_id)} · {cash(s.amount)} ·{" "}
+                    <strong>{t(s.status)}</strong>
+                    {s.reason && " · " + s.reason}
+                  </p>
+                  {!admin &&
+                    !e.voided_at &&
+                    s.user_id === user.id &&
+                    s.status === "pending" && (
+                      <Decision
+                        api={api}
+                        url={"/expenses/" + e.id + "/decision"}
+                        after={reload}
+                      />
+                    )}
+                </div>
+              ))}
+              {!admin &&
+                !e.voided_at &&
+                e.payer_id === user.id &&
+                e.shares.some((s) => s.status === "pending") && (
+                  <Action
+                    api={api}
+                    url={"/expenses/" + e.id + "/withdraw"}
+                    after={reload}
+                    label="Withdraw pending shares"
+                  />
+                )}
+              {admin && !e.voided_at && (
+                <VoidForm api={api} type="expenses" id={e.id} after={reload} />
+              )}
+            </article>
+          ))}
+          <h3>{t("Payment records")}</h3>
+          {d.repayments.filter(showPayment).map((p) => (
+            <article className="v2-record" key={p.id}>
+              <h4>
+                #{p.id} {name(p.from_id)} → {name(p.to_id)} · {cash(p.amount)}
+              </h4>
+              <p>
+                {t(p.status)} · {when(p.created_at)}
+              </p>
+              {p.reason && (
+                <p>
+                  {t("Reason")}: {p.reason}
+                </p>
+              )}
+              {!admin && p.to_id === user.id && p.status === "pending" && (
+                <Decision
+                  api={api}
+                  url={"/repayments/" + p.id + "/decision"}
+                  after={reload}
+                />
+              )}
+              {admin && p.status !== "void" && (
+                <VoidForm
+                  api={api}
+                  type="repayments"
+                  id={p.id}
+                  after={reload}
+                />
+              )}
+            </article>
+          ))}
+          <details>
+            <summary>{t("Permanent financial history")}</summary>
+            <p>
+              {t(
+                "Records cannot be deleted by members. Administrators can void records with a reason; the original history remains.",
+              )}
+            </p>
+            {d.events.map((e) => (
+              <article className="v2-record" key={e.id}>
+                <span>
+                  {e.actor_name} ·{" "}
+                  {e.expense_id
+                    ? t("Expense") + " #" + e.expense_id
+                    : t("Payment") + " #" + e.repayment_id}
+                </span>
+                <br />
+                <EventText item={e} />
+              </article>
+            ))}
+          </details>
+        </>
+      )}
+    </section>
+  );
+}
+export function VoidForm({ api, type, id, after }) {
+  return (
+    <details>
+      <summary>{t("Void record")}</summary>
+      <Action
+        api={api}
+        url={"/admin/finance/" + type + "/" + id + "/void"}
+        after={after}
+        label="Void record"
+        danger
+      >
+        <p>
+          {t(
+            "Voiding recalculates balances and may create a refund owed. History is preserved.",
+          )}
+        </p>
+        <Input label="Reason" name="reason" required maxLength={500} />
+        <Input
+          label="Current administrator password"
+          name="current_password"
+          type="password"
+          required
+          autoComplete="current-password"
+        />
+      </Action>
+    </details>
+  );
+}

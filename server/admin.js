@@ -1,3 +1,5 @@
+import { leave, notify, ledger, event } from "./domain.js";
+import { installAdminV2 } from "./admin-v2.js";
 import { Router } from "express";
 import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
@@ -43,10 +45,16 @@ export function adminRouter(pool) {
       await c.query("SELECT pg_advisory_xact_lock(4092026)");
       const {
         rows: [actor],
-      } = await c.query("SELECT is_admin,disabled FROM users WHERE id=$1", [
-        req.user.id,
-      ]);
-      if (!actor?.is_admin || actor.disabled)
+      } = await c.query(
+        "SELECT is_admin,disabled,must_change_password,session_version FROM users WHERE id=$1",
+        [req.user.id],
+      );
+      if (
+        !actor?.is_admin ||
+        actor.disabled ||
+        actor.must_change_password ||
+        actor.session_version !== (req.session.version ?? 0)
+      )
         throw fail("Administrator access is required.", 403);
       const result = await fn(c, number(req.params.id ?? 1));
       await c.query(
@@ -55,7 +63,7 @@ export function adminRouter(pool) {
           req.user.id,
           action,
           type,
-          number(req.params.id ?? 1),
+          result.targetId ?? number(req.params.id ?? 1),
           JSON.stringify(result.audit),
         ],
       );
@@ -84,7 +92,7 @@ export function adminRouter(pool) {
     );
     const pattern = "%" + q.replace(/[\\%_]/g, "\\$&") + "%";
     const { rows } = await pool.query(
-      `SELECT u.id,u.name,u.email,u.is_admin,u.disabled,u.created_at,h.name AS household_name FROM users u LEFT JOIN households h ON h.id=u.household_id WHERE u.name ILIKE $1 OR u.email ILIKE $1 ORDER BY u.id LIMIT 26 OFFSET $2`,
+      `SELECT u.id,u.name,u.email,u.is_admin,u.disabled,u.deleted_at,u.created_at,h.name AS household_name FROM users u LEFT JOIN households h ON h.id=u.household_id WHERE u.name ILIKE $1 OR u.email ILIKE $1 ORDER BY u.id LIMIT 26 OFFSET $2`,
       [pattern, (page - 1) * 25],
     );
     res.json({ items: rows.slice(0, 25), hasMore: rows.length > 25, page });
@@ -116,7 +124,7 @@ export function adminRouter(pool) {
           const {
             rows: [u],
           } = await c.query(
-            "SELECT id,is_admin,disabled FROM users WHERE id=$1 FOR UPDATE",
+            "SELECT id,is_admin,disabled FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE",
             [uid],
           );
           if (!u) throw fail("User not found.", 404);
@@ -165,7 +173,7 @@ export function adminRouter(pool) {
       );
     const pattern = "%" + q.replace(/[\\%_]/g, "\\$&") + "%";
     const { rows } = await pool.query(
-      `SELECT h.id,h.name,(SELECT count(*)::int FROM users u WHERE u.household_id=h.id) AS members,(SELECT count(*)::int FROM chores c WHERE c.household_id=h.id) AS chores,(SELECT count(*)::int FROM expenses e WHERE e.household_id=h.id) AS expenses FROM households h WHERE h.name ILIKE $1 ORDER BY h.id LIMIT 26 OFFSET $2`,
+      `SELECT h.id,h.name,h.archived_at,(SELECT count(*)::int FROM users u WHERE u.household_id=h.id) AS members,(SELECT count(*)::int FROM chores c WHERE c.household_id=h.id) AS chores,(SELECT count(*)::int FROM expenses e WHERE e.household_id=h.id) AS expenses FROM households h WHERE h.name ILIKE $1 ORDER BY h.id LIMIT 26 OFFSET $2`,
       [pattern, (page - 1) * 25],
     );
     res.json({ items: rows.slice(0, 25), hasMore: rows.length > 25, page });
@@ -197,10 +205,14 @@ export function adminRouter(pool) {
         "household",
         async (c, hid) => {
           const result = await c.query(
-            "UPDATE households SET invite_code=$1 WHERE id=$2 RETURNING id",
-            [randomBytes(6).toString("hex").toUpperCase(), hid],
+            "SELECT id FROM households WHERE id=$1",
+            [hid],
           );
           if (!result.rowCount) throw fail("Household not found.", 404);
+          await c.query(
+            "UPDATE invitations SET revoked_at=now() WHERE household_id=$1 AND used_at IS NULL AND revoked_at IS NULL",
+            [hid],
+          );
           return { value: { ok: true }, audit: {} };
         },
       ),
@@ -222,7 +234,7 @@ export function adminRouter(pool) {
     const {
       rows: [u],
     } = await c.query(
-      "SELECT id,name,email,is_admin,disabled FROM users WHERE id=$1 FOR UPDATE",
+      "SELECT * FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE",
       [uid],
     );
     if (!u) throw fail("User not found.", 404);
@@ -346,7 +358,7 @@ export function adminRouter(pool) {
         await reauthenticate(c, req);
         await targetUser(c, uid);
         await c.query(
-          "UPDATE users SET password_hash=$1,session_version=session_version+1 WHERE id=$2",
+          "UPDATE users SET password_hash=$1,must_change_password=true,session_version=session_version+1 WHERE id=$2",
           [hash, uid],
         );
         await c.query("DELETE FROM session WHERE sess->>'userId'=$1", [
@@ -397,17 +409,21 @@ export function adminRouter(pool) {
             throw fail("Keep at least one active administrator.", 409);
         }
         const counts = await impact(c, "user", uid);
-        for (const table of ["chores", "repayments", "expenses"])
-          await c.query(`DELETE FROM ${table} WHERE ${userPredicates[table]}`, [
-            uid,
-          ]);
+        await leave(c, u);
         await c.query("DELETE FROM session WHERE sess->>'userId'=$1", [
           String(uid),
         ]);
-        await c.query("DELETE FROM users WHERE id=$1", [uid]);
+        await c.query(
+          "UPDATE users SET name=$1,email=$2,password_hash='closed',disabled=true,is_admin=false,deleted_at=now(),session_version=session_version+1 WHERE id=$3",
+          [
+            "Former member #" + uid,
+            randomBytes(20).toString("hex") + "@deleted.invalid",
+            uid,
+          ],
+        );
         return {
           value: { ok: true, counts },
-          audit: { deleted_records: counts },
+          audit: { preserved_records: counts },
         };
       }),
     );
@@ -434,16 +450,29 @@ export function adminRouter(pool) {
         if (req.body?.confirmation !== h.name)
           throw fail("The confirmation text does not match.");
         const counts = await impact(c, "household", hid);
+        await notify(c, hid, "household.archived", { name: h.name });
+        await c.query(
+          "UPDATE memberships SET left_at=now() WHERE household_id=$1 AND left_at IS NULL",
+          [hid],
+        );
         await c.query(
           "UPDATE users SET household_id=NULL WHERE household_id=$1",
           [hid],
         );
-        for (const table of ["chores", "repayments", "expenses"])
-          await c.query(`DELETE FROM ${table} WHERE household_id=$1`, [hid]);
-        await c.query("DELETE FROM households WHERE id=$1", [hid]);
+        await c.query(
+          "UPDATE invitations SET revoked_at=now() WHERE household_id=$1 AND used_at IS NULL AND revoked_at IS NULL",
+          [hid],
+        );
+        await c.query(
+          "UPDATE chore_series SET active=false WHERE household_id=$1",
+          [hid],
+        );
+        await c.query("UPDATE households SET archived_at=now() WHERE id=$1", [
+          hid,
+        ]);
         return {
           value: { ok: true, counts },
-          audit: { deleted_records: counts },
+          audit: { preserved_records: counts },
         };
       }),
     );
@@ -459,6 +488,14 @@ export function adminRouter(pool) {
       [(page - 1) * 25],
     );
     res.json({ items: rows.slice(0, 25), hasMore: rows.length > 25, page });
+  });
+  installAdminV2(router, pool, {
+    change,
+    reauthenticate,
+    targetUser,
+    fail,
+    number,
+    text,
   });
   return router;
 }

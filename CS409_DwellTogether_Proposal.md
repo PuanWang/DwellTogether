@@ -1,3 +1,5 @@
+> Implementation note (2026-10-28): This is the original proposal. The project owner later approved the expanded v2 collaboration, moderation and confirmation workflows documented in `docs/API.md` and `docs/UPGRADE_V2.md`. Original scope statements below are retained for traceability.
+
 # DwellTogether: A Lightweight Roommate Coordination Web App
 
 CS 409 Final Project Proposal \| October 27, 2026

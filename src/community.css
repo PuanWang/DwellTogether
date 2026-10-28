@@ -1,0 +1,136 @@
+.community-shell {
+  max-width: 1050px;
+  margin: auto;
+  padding: 28px 24px 80px;
+}
+.community-links,
+.v2-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.community-links {
+  margin: 20px 0;
+}
+.community-links a {
+  color: var(--green, #24664b);
+}
+.v2-panel {
+  background: var(--paper, #fff);
+  border: 1px solid #dce3dc;
+  border-radius: 18px;
+  padding: 24px;
+  margin: 16px 0;
+}
+.v2-panel h2 {
+  margin: 8px 0 14px;
+}
+.v2-panel h3 {
+  margin: 24px 0 12px;
+}
+.v2-panel h4 {
+  margin: 5px 0;
+}
+.v2-panel p {
+  line-height: 1.65;
+  margin: 10px 0;
+}
+.v2-record {
+  border-top: 1px solid #dce3dc;
+  padding: 18px 4px;
+  overflow-wrap: anywhere;
+}
+.v2-record small {
+  display: block;
+  color: #58655d;
+}
+.v2-record.unread {
+  border-left: 3px solid #24664b;
+  padding-left: 14px;
+}
+.action-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 12px 0;
+  max-width: 640px;
+}
+.action-form .field {
+  width: 100%;
+}
+.action-form input[type="checkbox"] {
+  width: auto;
+}
+.action-form .field span {
+  display: block;
+  margin-bottom: 7px;
+}
+.action-form input:not([type="checkbox"]),
+.action-form textarea,
+.v2-panel select {
+  width: 100%;
+  padding: 11px;
+  border: 1px solid #a9b7ae;
+  border-radius: 8px;
+  background: white;
+  font: inherit;
+  color: #213b2d;
+}
+.action-form textarea {
+  resize: vertical;
+}
+.v2-actions .action-form {
+  margin: 0;
+}
+.invite-token {
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+.message-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 12px 0;
+  line-height: 1.6;
+}
+.message-body a {
+  color: #205f49;
+  text-decoration: underline;
+}
+.chat-feed {
+  max-height: 560px;
+  overflow: auto;
+}
+.ledger-share {
+  padding-left: 15px;
+  border-left: 2px solid #e2e8e2;
+}
+details > summary {
+  cursor: pointer;
+  padding: 14px 0;
+  font-weight: 600;
+}
+.v2-panel .field {
+  display: block;
+  margin: 15px 0;
+}
+.v2-panel .field > span {
+  display: block;
+  margin-bottom: 6px;
+}
+@media (max-width: 600px) {
+  .v2-panel {
+    padding: 16px;
+  }
+  .community-shell {
+    padding: 16px;
+  }
+  .v2-actions {
+    align-items: flex-start;
+  }
+  .sidebar nav {
+    max-height: 45vh;
+    overflow: auto;
+  }
+}

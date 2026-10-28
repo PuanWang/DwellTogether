@@ -125,9 +125,9 @@ test("Chinese household and administrator workflows preserve user content", asyn
     await expect(page.getByRole("dialog")).not.toBeVisible();
     await page.getByRole("button", { name: "费用", exact: true }).click();
     await expect(
-      page.getByRole("heading", { name: "共同费用", exact: true }),
+      page.getByRole("heading", { name: "结算", exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("公共用品", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /公共用品/ })).toBeVisible();
     const { user } = await (
       await ctx.request.get("http://127.0.0.1:3001/api/auth/me")
     ).json();

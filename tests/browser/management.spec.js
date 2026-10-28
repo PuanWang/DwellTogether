@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 process.loadEnvFile(".env.test");
 if (!new URL(process.env.DATABASE_URL).pathname.endsWith("_test"))
   throw Error("Management tests require a dedicated test database.");
-test("registration controls, credential changes, deletion and dissolution preserve integrity", async ({
+test("registration controls, credential changes, account closure and household archival preserve integrity", async ({
   page,
   playwright,
 }) => {
@@ -218,6 +218,14 @@ test("registration controls, credential changes, deletion and dissolution preser
       email: changedEmail,
       password: newPassword,
     });
+    await call(member, "/auth/password", "post", {
+      current_password: newPassword,
+      password: "final-password-789",
+    });
+    await call(member, "/auth/login", "post", {
+      email: changedEmail,
+      password: "final-password-789",
+    });
     const h = await call(
       member,
       "/households",
@@ -225,7 +233,8 @@ test("registration controls, credential changes, deletion and dissolution preser
       { name: `Management home ${suffix}` },
       201,
     );
-    await call(roommate, "/households/join", "post", { code: h.invite_code });
+    const inv = await call(member, "/invitations", "post", { hours: 24 }, 201);
+    await call(roommate, "/households/join", "post", { code: inv.code });
     const chore = await call(
       member,
       "/chores",
@@ -263,11 +272,14 @@ test("registration controls, credential changes, deletion and dissolution preser
       },
       201,
     );
+    await call(member, `/expenses/${shared.id}/decision`, "post", {
+      accept: true,
+    });
     await call(
       member,
       "/repayments",
       "post",
-      { from_id: m.id, to_id: r.id, amount: "2" },
+      { from_id: m.id, to_id: r.id, household_id: h.id, amount: "2" },
       201,
     );
     // Deleting a former administrator must preserve their audit history without a dangling FK.
@@ -290,10 +302,10 @@ test("registration controls, credential changes, deletion and dissolution preser
       400,
     );
     await page
-      .getByRole("button", { name: "Delete account", exact: true })
+      .getByRole("button", { name: "Close account", exact: true })
       .click();
     await expect(page.getByRole("dialog")).toContainText(
-      "Records that will be removed",
+      "Records preserved in history",
     );
     await expect(
       page.getByRole("button", { name: "Confirm change" }),
@@ -303,21 +315,26 @@ test("registration controls, credential changes, deletion and dissolution preser
     await page.getByRole("button", { name: "Confirm change" }).click();
     await expect(page.getByRole("dialog")).not.toBeVisible();
     expect(
-      (await db.query("SELECT id FROM users WHERE id=$1", [m.id])).rowCount,
+      (
+        await db.query(
+          "SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL",
+          [m.id],
+        )
+      ).rowCount,
     ).toBe(0);
     await call(member, "/auth/me", "get", undefined, 401);
     const state = await call(roommate, "/household");
-    expect(state.chores.some((c) => c.id === chore.id)).toBe(false);
-    expect(state.expenses.map((e) => e.id)).toEqual([kept.id]);
-    expect(state.repayments).toHaveLength(0);
-    expect(state.balances.every((b) => b.balance === 0)).toBe(true);
+    expect(state.chores.find((c) => c.id === chore.id).assignee_id).toBe(null);
+    expect(state.expenses.map((e) => e.id)).toEqual([kept.id, shared.id]);
+    expect(state.repayments).toHaveLength(1);
+    expect(state.balances.find((b) => b.id === r.id).balance).toBe(600);
     expect(
       (
         await db.query("SELECT * FROM expense_shares WHERE expense_id=$1", [
           shared.id,
         ])
       ).rowCount,
-    ).toBe(0);
+    ).toBe(2);
     expect(
       (
         await db.query(
@@ -325,7 +342,7 @@ test("registration controls, credential changes, deletion and dissolution preser
           [m.id],
         )
       ).rows[0].actor_id,
-    ).toBe(null);
+    ).toBe(m.id);
     await page.getByRole("button", { name: "Households", exact: true }).click();
     await page.getByLabel("Search households").fill(h.name);
     await page.getByRole("button", { name: "Search", exact: true }).click();
@@ -339,8 +356,12 @@ test("registration controls, credential changes, deletion and dissolution preser
     expect((await call(roommate, "/auth/me")).user.household_id).toBe(null);
     await call(roommate, "/household", "get", undefined, 409);
     expect(
-      (await db.query("SELECT id FROM households WHERE id=$1", [h.id]))
-        .rowCount,
+      (
+        await db.query(
+          "SELECT id FROM households WHERE id=$1 AND archived_at IS NULL",
+          [h.id],
+        )
+      ).rowCount,
     ).toBe(0);
     const audit = await call(admin, "/admin/audit");
     const serialized = JSON.stringify(audit);

@@ -19,6 +19,10 @@ test("roommates complete the household, chore, expense and repayment flows on de
 }) => {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  test.setTimeout(90000);
+  await page
+    .context()
+    .setExtraHTTPHeaders({ "X-Forwarded-For": "192.0.2.126" });
   const suffix = Date.now();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await register(page, "Alex Chen", `alex-ui${suffix}@test.invalid`);
@@ -26,11 +30,15 @@ test("roommates complete the household, chore, expense and repayment flows on de
   await page.getByRole("button", { name: "Create our home" }).click();
   await expect(page.getByRole("heading", { name: "Hey, Alex" })).toBeVisible();
   await page.getByRole("button", { name: "Household", exact: true }).click();
-  const code = await page.locator(".invite-code code").textContent();
+  await page
+    .getByRole("button", { name: "Generate invitation", exact: true })
+    .click();
+  const code = await page.locator(".invite-token").first().textContent();
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,
+    extraHTTPHeaders: { "X-Forwarded-For": "192.0.2.127" },
   });
   const roommate = await context.newPage();
   roommate.on("pageerror", (e) => errors.push(e.message));
@@ -52,6 +60,7 @@ test("roommates complete the household, chore, expense and repayment flows on de
   await page.getByLabel("What needs doing?").fill("Buy hand soap");
   await page.getByLabel("Assigned to").selectOption({ label: "Sam Rivera" });
   await page.getByLabel("Due date").fill("2026-11-01");
+  await page.getByLabel("Repeat every (weeks; 0 = once)").fill("2");
   await page.getByLabel("Notes (optional)").fill("Fragrance free, please.");
   await page.getByRole("button", { name: "Add chore", exact: true }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
@@ -80,10 +89,8 @@ test("roommates complete the household, chore, expense and repayment flows on de
   await page.getByRole("button", { name: "Save expense" }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
   await page.getByRole("button", { name: "Expenses", exact: true }).click();
-  await expect(page.locator(".balance-banner")).toContainText("$6.00");
-  await page
-    .getByRole("button", { name: "Record expense", exact: true })
-    .click();
+  await expect(page.getByText("No confirmed debts.")).toBeVisible();
+  await page.getByRole("button", { name: "Add expense", exact: true }).click();
   await page.getByLabel("What was it for?").fill("Paper towels");
   await page.getByLabel("Total amount (USD)").fill("8");
   await page.getByRole("button", { name: "Custom amounts" }).click();
@@ -98,16 +105,26 @@ test("roommates complete the household, chore, expense and repayment flows on de
   await roommate.reload();
   await roommate.getByRole("button", { name: "Open menu" }).click();
   await roommate.getByRole("button", { name: "Expenses", exact: true }).click();
-  await expect(roommate.locator(".balance-banner")).toContainText("$11.00");
-  await roommate.getByRole("button", { name: "Record", exact: true }).click();
+  for (let i = 0; i < 2; i++) {
+    await roommate
+      .getByRole("button", { name: "Accept", exact: true })
+      .first()
+      .click();
+    await expect(
+      roommate.getByRole("button", { name: "Accept", exact: true }),
+    ).toHaveCount(1 - i);
+  }
   await expect(roommate.getByLabel("Amount (USD)")).toHaveValue("11.00");
   await roommate
-    .getByRole("button", { name: "Record repayment", exact: true })
-    .last()
+    .getByRole("button", { name: "Submit payment", exact: true })
     .click();
-  await expect(roommate.locator(".balance-banner")).toContainText(
-    "all settled",
-  );
+  await expect(
+    roommate.getByText("Awaiting payment confirmation"),
+  ).toBeVisible();
+  await page.goto("/settlements");
+  await page.getByRole("button", { name: "Accept", exact: true }).click();
+  await expect(page.getByText("No confirmed debts.")).toBeVisible();
+  await page.goto("/");
   await page.reload();
   await page.getByRole("button", { name: "Overview", exact: true }).click();
   await page.screenshot({
@@ -118,7 +135,7 @@ test("roommates complete the household, chore, expense and repayment flows on de
   await roommate.getByRole("button", { name: "Open menu" }).click();
   await roommate.getByRole("button", { name: "Overview", exact: true }).click();
   await expect(roommate.locator(".sidebar")).not.toHaveClass(/visible/);
-  await roommate.getByRole("button", { name: "Dismiss notification" }).click();
+
   await roommate.screenshot({
     path: "docs/mobile-overview.png",
     fullPage: true,

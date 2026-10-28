@@ -10,7 +10,8 @@ test("admin permissions, account session revocation, household controls and audi
 }) => {
   const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
   const base = "http://127.0.0.1:3001";
-  const headers = { "X-Dwell-Request": "1" };
+  const headers = { "X-Dwell-Request": "1", "X-Forwarded-For": "192.0.2.125" };
+  await page.context().setExtraHTTPHeaders(headers);
   const suffix = Date.now();
   const member = await playwright.request.newContext({
     baseURL: base,
@@ -135,15 +136,22 @@ test("admin permissions, account session revocation, household controls and audi
     await expect(
       page.getByRole("heading", { name: `Updated home ${suffix}` }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Reset invite code" }).click();
+    const inv = await (
+      await member.post("/api/invitations", { data: { hours: 24 } })
+    ).json();
+    await page.getByRole("button", { name: "Revoke invitations" }).click();
     await page.getByRole("button", { name: "Confirm change" }).click();
     await expect(page.getByRole("dialog")).not.toBeVisible();
     const after = await (await member.get("/api/household")).json();
-    expect(after.household.invite_code).not.toBe(h.invite_code);
+    expect(
+      (await (await member.get("/api/invitations")).json()).find(
+        (i) => i.id === inv.id,
+      ).revoked_at,
+    ).toBeTruthy();
     expect(after.household.name).toBe(`Updated home ${suffix}`);
     await page.getByRole("button", { name: "Audit log" }).click();
     await expect(
-      page.getByText("Invitation code reset", { exact: true }).first(),
+      page.getByText("Unused invitations revoked", { exact: true }).first(),
     ).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     expect(

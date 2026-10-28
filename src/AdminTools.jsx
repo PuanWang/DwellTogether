@@ -78,6 +78,7 @@ export function RegistrationSettings({ settings, api, onSaved }) {
   );
 }
 export function AccountTools({ item, setAction, openDelete, self, busy }) {
+  if (item.deleted_at) return null;
   const description = `${item.name} (${item.email})`;
   return (
     <>
@@ -139,7 +140,7 @@ export function AccountTools({ item, setAction, openDelete, self, busy }) {
           disabled={busy}
           onClick={() => openDelete("users", item)}
         >
-          {t("Delete account")}
+          {t("Close account")}
         </button>
       )}
     </>
@@ -148,7 +149,7 @@ export function AccountTools({ item, setAction, openDelete, self, busy }) {
 export function ImpactSummary({ counts }) {
   return (
     <div className="info-box">
-      <strong>{t("Records that will be removed")}</strong>
+      <strong>{t("Records preserved in history")}</strong>
       <ul>
         {Object.entries(counts).map(([key, value]) => (
           <li key={key}>

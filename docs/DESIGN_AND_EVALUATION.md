@@ -2,9 +2,9 @@
 
 ## Product intent
 
-DwellTogether serves student roommates who already share a home. Move-in agreements establish responsibilities; the app makes those responsibilities visible in day-to-day life. The two recurring questions are “What do I need to do?” and “What do I owe, or what am I owed?” The interface uses English for the CS 409 classroom and a USD ledger for the proposed student housing scenario.
+DwellTogether serves student roommates who already share a home. Move-in agreements establish responsibilities; the app makes those responsibilities visible in day-to-day life. The two recurring questions are “What do I need to do?” and “What do I owe, or what am I owed?” The interface supports English and Simplified Chinese, using a USD ledger for the proposed student housing scenario.
 
-The implementation deliberately focuses on household membership, chores, expenses, and repayments. Shopping is represented as an ordinary chore. There is no separate shopping list, chat board, gamification, or automatic cleaning schedule.
+The initial implementation focused on membership, chores and shared costs. The owner-approved v2 scope adds expiring invitations, recurring chores, notifications, chat/comments, moderation and bilateral financial confirmation. Shopping remains an ordinary chore; there is no separate inventory, gamification or payment gateway. The original proposal remains a historical planning document.
 
 ## Design choices
 
@@ -57,3 +57,16 @@ The first phone test screenshot was captured during the closing menu transition.
 - Keyboard and automated accessibility checks exercise dialogs and responsive navigation. Automated checks are a useful screen, not proof of universal usability.
 
 Screenshots in this directory are synthetic test data. `desktop-overview.png` and `mobile-overview.png` show the implemented responsive dashboard.
+
+## V2 evaluation extension
+
+Observe these additional tasks using independent test accounts:
+
+1. Generate a two-hour invitation; redeem once; confirm the creator can identify redemption and revoke another unused code.
+2. Create a chore every two weeks; complete one occurrence, leave an anonymous comment, then distinguish editing one occurrence from the future schedule.
+3. Submit an expense for three people; one accepts and one rejects. Explain why only the accepted share becomes debt and why the rejected share is not redistributed.
+4. Submit a partial external payment; explain why it remains pending until the recipient accepts it. Follow both events in permanent history.
+5. Report a chat message; an administrator identifies the author, hides it with a reason and resolves the report. Verify the original identity stays hidden in the member view.
+6. Leave with an unsettled balance; locate historical settlements and verify former household chat is inaccessible.
+
+New screens reuse the existing typography, buttons and sage palette. Financial confirmations intentionally require explicit action. Notification read status is separate from permanent financial/audit records. The product states the administrator exception to anonymity before posting. Automated tests cannot establish ease of use; peer observations, heuristic evaluation and course recordings still require actual participants.

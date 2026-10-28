@@ -26,6 +26,17 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import "./style.css";
+import {
+  Standalone,
+  PasswordChange,
+  Notifications,
+  Badges,
+  Invitations,
+  Chat,
+  Schedules,
+  Ledger,
+} from "./Community.jsx";
+import AdminCommunity from "./AdminCommunity.jsx";
 import AdminPanel from "./AdminPanel.jsx";
 import { t, locale, useLanguage, LanguageSwitch } from "./i18n.jsx";
 const money = (n) =>
@@ -154,7 +165,8 @@ function App() {
   async function refresh() {
     const { user: u } = await api("/auth/me");
     setUser(u);
-    if (u.household_id) setData(await api("/household"));
+    if (u.household_id && !u.must_change_password)
+      setData(await api("/household"));
     else setData(null);
   }
   useEffect(() => {
@@ -234,6 +246,8 @@ function App() {
     ["chores", ListChecks, t("Chores")],
     ["expenses", Wallet, t("Expenses")],
     ["household", Users, t("Household")],
+    ["chat", Users, t("Household chat")],
+    ["notifications", ListChecks, t("Notifications")],
   ];
   if (boot)
     return (
@@ -244,6 +258,22 @@ function App() {
       </div>
     );
   if (!user) return <Auth onDone={refresh} initialError={error} />;
+  if (user.must_change_password || location.pathname === "/account")
+    return <PasswordChange api={api} forced={user.must_change_password} />;
+  if (location.pathname === "/settlements")
+    return (
+      <Standalone title="Settlements">
+        <Ledger api={api} user={user} />
+      </Standalone>
+    );
+  if (location.pathname === "/notifications")
+    return (
+      <Standalone title="Notifications">
+        <Notifications api={api} />
+      </Standalone>
+    );
+  if (location.pathname === "/admin/community" && user.is_admin)
+    return <AdminCommunity api={api} user={user} />;
   if (window.location.pathname.replace(/\/$/, "") === "/admin") {
     if (!user.is_admin)
       return (
@@ -282,7 +312,7 @@ function App() {
       </div>
     );
   const name = (id) =>
-    data.members.find((m) => m.id === id)?.name || t("Member");
+    data.members.find((m) => m.id === id)?.name || t("Unassigned");
   const mine = data.chores.filter(
       (c) => c.assignee_id === user.id && !c.completed_at,
     ),
@@ -346,6 +376,12 @@ function App() {
                 ? t("Today")
                 : t("Upcoming")}
         </span>
+        <button
+          className="text-button"
+          onClick={() => setModal({ type: "comments", item: c })}
+        >
+          {t("Comments")}
+        </button>
         <button
           className="icon-button edit"
           aria-label={t("Edit ") + c.title}
@@ -411,8 +447,10 @@ function App() {
           <span>
             <strong>{data.household.name}</strong>
             <small>
-              {data.members.length}{" "}
-              {data.members.length === 1 ? t("roommate") : t("roommates")}
+              {data.members.filter((m) => m.active).length}{" "}
+              {data.members.filter((m) => m.active).length === 1
+                ? t("roommate")
+                : t("roommates")}
               {" " + t("\xB7 Your household")}
             </small>
           </span>
@@ -432,6 +470,8 @@ function App() {
             >
               <Icon size={20} />
               {label}
+              {key === "notifications" && <Badges api={api} user={user} />}
+              {key === "chat" && <Badges api={api} user={user} chat />}
               {key === "chores" && activeChores.length > 0 && (
                 <span className="nav-count">{activeChores.length}</span>
               )}
@@ -439,6 +479,8 @@ function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
+          <a href="/account">{t("Account")}</a>
+          <a href="/settlements">{t("Financial history")}</a>
           {user.is_admin && (
             <a className="button secondary admin-entry" href="/admin">
               {t("Admin panel")}
@@ -830,196 +872,21 @@ function App() {
             </>
           )}
           {page === "expenses" && (
-            <>
-              <div className="page-heading">
-                <div>
-                  <div className="eyebrow">{t("KEEP THE COSTS FAIR")}</div>
-                  <h1>{t("Shared expenses")}</h1>
-                  <p>
-                    {t(
-                      "Know who paid, what\u2019s shared, and where you stand.",
-                    )}
-                  </p>
-                </div>
-                <button
-                  className="button primary"
-                  aria-label={t("Record expense")}
-                  onClick={() =>
-                    setModal({
-                      type: "expense",
-                    })
-                  }
-                >
-                  <Plus size={17} />
-                  {t("Record expense")}
-                </button>
-              </div>
-              <div className="expense-layout">
-                <div>
-                  <section className="panel balance-banner">
-                    <span>{t("Your balance")}</span>
-                    <h2>{money(Math.abs(balance))}</h2>
-                    <p>
-                      {balance < 0
-                        ? t("You owe your household.")
-                        : balance > 0
-                          ? t("Your household owes you.")
-                          : t("You\u2019re all settled up.")}
-                    </p>
-                    <button
-                      className="button secondary"
-                      disabled={data.members.length < 2}
-                      onClick={() =>
-                        setModal({
-                          type: "repayment",
-                        })
-                      }
-                    >
-                      {t("Record a repayment") + " "}
-                      <ArrowUpRight size={16} />
-                    </button>
-                    <small>
-                      {t("For payments made outside DwellTogether.")}
-                    </small>
-                  </section>
-                  <section className="panel balance-list">
-                    <h2>{t("Household balances")}</h2>
-                    {data.balances.map((b, i) => (
-                      <div className="balance-row" key={b.id}>
-                        <Avatar name={b.name} index={i} />
-                        <span>
-                          {b.name}
-                          {b.id === user.id ? t(" (you)") : ""}
-                          <small>
-                            {b.balance < 0
-                              ? t("Owes")
-                              : b.balance > 0
-                                ? t("Is owed")
-                                : t("Settled up")}
-                          </small>
-                        </span>
-                        <strong
-                          className={b.balance < 0 ? "warning" : "green-text"}
-                        >
-                          {money(Math.abs(b.balance))}
-                        </strong>
-                      </div>
-                    ))}
-                    <p className="footnote">
-                      {t(
-                        "Balances include all expenses and recorded repayments.",
-                      )}
-                    </p>
-                  </section>
-                </div>
-                <div>
-                  <section className="panel">
-                    <div className="panel-heading">
-                      <div>
-                        <h2>{t("Expense history")}</h2>
-                        <p>
-                          {money(totalExpenses)}
-                          {" " + t("shared across")} {data.expenses.length}
-                          {" " + t("expenses")}
-                        </p>
-                      </div>
-                    </div>
-                    {data.expenses.length ? (
-                      data.expenses.map((e) => (
-                        <ExpenseRow key={e.id} expense={e} />
-                      ))
-                    ) : (
-                      <Empty
-                        icon={Wallet}
-                        title={t("Your shared story starts here")}
-                      >
-                        {t(
-                          "Record your first purchase and preview everyone\u2019s share before saving.",
-                        )}
-                      </Empty>
-                    )}
-                  </section>
-                  <section className="panel repayments">
-                    <div className="panel-heading">
-                      <div>
-                        <h2>{t("Settle up")}</h2>
-                        <p>
-                          {t("Suggested payments to bring balances to zero.")}
-                        </p>
-                      </div>
-                    </div>
-                    {data.transfers.length ? (
-                      data.transfers.map((transfer, i) => (
-                        <div className="transfer" key={i}>
-                          <span>
-                            <strong>{name(transfer.from_id)}</strong>{" "}
-                            <ArrowRight size={14} />{" "}
-                            <strong>{name(transfer.to_id)}</strong>
-                          </span>
-                          <strong>{money(transfer.amount)}</strong>
-                          {[transfer.from_id, transfer.to_id].includes(
-                            user.id,
-                          ) && (
-                            <button
-                              className="text-button"
-                              onClick={() =>
-                                setModal({
-                                  type: "repayment",
-                                  item: transfer,
-                                })
-                              }
-                            >
-                              {t("Record")}
-                            </button>
-                          )}
-                        </div>
-                      ))
-                    ) : (
-                      <p className="footnote pad">
-                        {t("Everyone is settled up. Nice teamwork.")}
-                      </p>
-                    )}
-                    {data.repayments.length > 0 && (
-                      <>
-                        <h3 className="history-label">
-                          {t("Recorded repayments")}
-                        </h3>
-                        {data.repayments.map((r) => (
-                          <div className="repayment-row" key={r.id}>
-                            <span>
-                              <strong>
-                                {name(r.from_id)} → {name(r.to_id)}
-                              </strong>
-                              <small>
-                                {timestamp(r.created_at)}
-                                {" " + t("\xB7 Recorded by")}{" "}
-                                {name(r.created_by)}
-                              </small>
-                            </span>
-                            <strong>{money(r.amount)}</strong>
-                            {r.created_by === user.id && (
-                              <button
-                                className="icon-button"
-                                aria-label={t("Delete repayment")}
-                                onClick={() =>
-                                  setModal({
-                                    type: "delete",
-                                    resource: "repayments",
-                                    item: r,
-                                  })
-                                }
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                      </>
-                    )}
-                  </section>
-                </div>
-              </div>
-            </>
+            <Ledger
+              api={api}
+              user={user}
+              onAdd={() => setModal({ type: "expense" })}
+            />
+          )}
+          {page === "chat" && <Chat api={api} user={user} />}
+          {page === "notifications" && <Notifications api={api} />}
+          {page === "chores" && (
+            <Schedules
+              api={api}
+              series={data.series}
+              members={data.members}
+              after={refresh}
+            />
           )}
           {page === "household" && (
             <>
@@ -1034,64 +901,35 @@ function App() {
                 <section className="panel members-panel">
                   <h2>
                     {t("The roommates")}{" "}
-                    <span className="count">{data.members.length}</span>
+                    <span className="count">
+                      {data.members.filter((m) => m.active).length}
+                    </span>
                   </h2>
-                  {data.members.map((m, i) => (
-                    <div className="member-row" key={m.id}>
-                      <Avatar name={m.name} index={i} />
-                      <span>
-                        <strong>
-                          {m.name}
-                          {m.id === user.id ? t(" (you)") : ""}
-                        </strong>
-                        <small>
-                          {
-                            data.chores.filter(
-                              (c) => c.assignee_id === m.id && !c.completed_at,
-                            ).length
-                          }{" "}
-                          {t("open chores")}
-                        </small>
-                      </span>
-                      <span className="badge green">{t("Roommate")}</span>
-                    </div>
-                  ))}
+                  {data.members
+                    .filter((m) => m.active)
+                    .map((m, i) => (
+                      <div className="member-row" key={m.id}>
+                        <Avatar name={m.name} index={i} />
+                        <span>
+                          <strong>
+                            {m.name}
+                            {m.id === user.id ? t(" (you)") : ""}
+                          </strong>
+                          <small>
+                            {
+                              data.chores.filter(
+                                (c) =>
+                                  c.assignee_id === m.id && !c.completed_at,
+                              ).length
+                            }{" "}
+                            {t("open chores")}
+                          </small>
+                        </span>
+                        <span className="badge green">{t("Roommate")}</span>
+                      </div>
+                    ))}
                 </section>
-                <section className="invite-card">
-                  <span className="stat-icon sage">
-                    <Users size={23} />
-                  </span>
-                  <h2>{t("Make room for your roommates.")}</h2>
-                  <p>
-                    {t(
-                      "Share this invitation code privately. Your roommates can enter it after signing up.",
-                    )}
-                  </p>
-                  <div className="invite-code">
-                    <code>{data.household.invite_code}</code>
-                    <button
-                      className="icon-button"
-                      aria-label={t("Copy invitation code")}
-                      onClick={async () => {
-                        try {
-                          await navigator.clipboard.writeText(
-                            data.household.invite_code,
-                          );
-                          notify("Invitation code copied.");
-                        } catch {
-                          notify("Select the invitation code to copy it.");
-                        }
-                      }}
-                    >
-                      <Copy size={18} />
-                    </button>
-                  </div>
-                  <small>
-                    {t(
-                      "Anyone with this code can join and view your household\u2019s chores and expenses.",
-                    )}
-                  </small>
-                </section>
+                <Invitations api={api} user={user} after={refresh} />
               </div>
               <div className="panel how-it-works">
                 <h2>{t("A simple way to live together")}</h2>
@@ -1137,17 +975,19 @@ function App() {
       {modal && (
         <Modal
           title={
-            modal.type === "chore"
-              ? modal.item
-                ? t("Edit chore")
-                : t("A little care for your home")
-              : modal.type === "expense"
-                ? t("Record a shared expense")
-                : modal.type === "repayment"
-                  ? t("Record a repayment")
-                  : modal.type === "delete"
-                    ? t("Delete this record?")
-                    : t("Expense details")
+            modal.type === "comments"
+              ? t("Comments")
+              : modal.type === "chore"
+                ? modal.item
+                  ? t("Edit chore")
+                  : t("A little care for your home")
+                : modal.type === "expense"
+                  ? t("Record a shared expense")
+                  : modal.type === "repayment"
+                    ? t("Record a repayment")
+                    : modal.type === "delete"
+                      ? t("Delete this record?")
+                      : t("Expense details")
           }
           onClose={() => !busy && setModal(null)}
         >
@@ -1411,6 +1251,11 @@ function Onboarding({ user, onDone, onLogout }) {
   }
   return (
     <div className="onboarding">
+      <div className="community-links">
+        <a href="/settlements">{t("Settlements")}</a>
+        <a href="/notifications">{t("Notifications")}</a>
+        <a href="/account">{t("Account")}</a>
+      </div>
       {user.is_admin && (
         <a className="button secondary admin-entry" href="/admin">
           {t("Admin panel")}
@@ -1558,7 +1403,7 @@ function Modal({ title, onClose, children }) {
 function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
   const [error, setError] = useState("");
   const name = (id) =>
-    data.members.find((m) => m.id === id)?.name || t("Member");
+    data.members.find((m) => m.id === id)?.name || t("Unassigned");
   async function save(url, method, body, message) {
     setError("");
     try {
@@ -1573,15 +1418,19 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
       {t(error)}
     </p>
   );
+  if (modal.type === "comments")
+    return <Chat api={api} user={user} chore={modal.item} />;
   if (modal.type === "delete")
     return (
       <div className="modal-body">
         <p>
-          {t("This will remove the record permanently")}
+          {t(
+            "This hides the chore from the list. Its history and comments are preserved.",
+          )}
           {modal.resource !== "chores"
             ? t(" and recalculate household balances")
             : ""}
-          {t(". This cannot be undone.")}
+          {t("")}
         </p>
         {err}
         <div className="form-actions">
@@ -1602,6 +1451,22 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
           >
             {t("Delete record")}
           </button>
+          {modal.item.series_id && (
+            <button
+              className="button danger"
+              disabled={busy}
+              onClick={() =>
+                save(
+                  "/chores/" + modal.item.id + "?scope=future",
+                  "DELETE",
+                  null,
+                  "Record deleted.",
+                )
+              }
+            >
+              {t("Remove and stop future occurrences")}
+            </button>
+          )}
         </div>
       </div>
     );
@@ -1630,7 +1495,9 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
               {name(s.user_id)}
               {s.user_id === user.id ? t(" (you)") : ""}
             </span>
-            <strong>{money(s.amount)}</strong>
+            <strong>
+              {money(s.amount)} · {t(s.status)}
+            </strong>
           </div>
         ))}
         <p className="footnote">
@@ -1641,21 +1508,9 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
             : ""}
         </p>
         <div className="form-actions">
-          {e.created_by === user.id && (
-            <button
-              className="button danger-outline"
-              onClick={() =>
-                setModal({
-                  type: "delete",
-                  resource: "expenses",
-                  item: e,
-                })
-              }
-            >
-              <Trash2 size={16} />
-              {t("Delete expense")}
-            </button>
-          )}
+          <a className="button secondary" href="/settlements">
+            {t("View financial history")}
+          </a>
           <button className="button secondary" onClick={close}>
             {t("Close")}
           </button>
@@ -1695,13 +1550,19 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
         </Field>
         <div className="field-pair">
           <Field label={t("Assigned to")}>
-            <select name="assignee_id" defaultValue={c?.assignee_id || user.id}>
-              {data.members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                  {m.id === user.id ? t(" (you)") : ""}
-                </option>
-              ))}
+            <select
+              name="assignee_id"
+              defaultValue={c ? (c.assignee_id ?? "") : user.id}
+            >
+              <option value="">{t("Unassigned")}</option>
+              {data.members
+                .filter((m) => m.active)
+                .map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                    {m.id === user.id ? t(" (you)") : ""}
+                  </option>
+                ))}
             </select>
           </Field>
           <Field label={t("Due date")}>
@@ -1715,6 +1576,30 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
             />
           </Field>
         </div>
+        {(!c || c.series_id) && (
+          <Field label={t("Repeat every (weeks; 0 = once)")}>
+            <input
+              name="every_weeks"
+              type="number"
+              min={c?.series_id ? 1 : 0}
+              max={52}
+              defaultValue={
+                c?.series_id
+                  ? data.series.find((s) => s.id === c.series_id)?.every_weeks
+                  : 0
+              }
+              required
+            />
+          </Field>
+        )}
+        {c?.series_id && (
+          <Field label={t("Apply changes to")}>
+            <select name="scope">
+              <option value="this">{t("This occurrence only")}</option>
+              <option value="future">{t("This and future occurrences")}</option>
+            </select>
+          </Field>
+        )}
         <Field label={t("Notes (optional)")}>
           <textarea
             name="notes"
@@ -1761,78 +1646,10 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
         close={close}
       />
     );
-  if (modal.type === "repayment") {
-    const r = modal.item;
-    return (
-      <form
-        className="modal-body"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save(
-            "/repayments",
-            "POST",
-            Object.fromEntries(new FormData(e.currentTarget)),
-            "Repayment recorded. Balances updated.",
-          );
-        }}
-      >
-        <div className="info-box">
-          {t(
-            "Only record money that has already been paid outside the app. This does not transfer money.",
-          )}
-        </div>
-        <div className="field-pair">
-          <Field label={t("Who paid?")}>
-            <select name="from_id" defaultValue={r?.from_id || user.id}>
-              {data.members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label={t("Who received it?")}>
-            <select
-              name="to_id"
-              defaultValue={
-                r?.to_id || data.members.find((m) => m.id !== user.id)?.id
-              }
-            >
-              {data.members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
-        <Field label={t("Amount (USD)")}>
-          <input
-            name="amount"
-            type="number"
-            step="0.01"
-            min="0.01"
-            max="9999999.99"
-            placeholder="0.00"
-            required
-            defaultValue={r ? (r.amount / 100).toFixed(2) : ""}
-          />
-        </Field>
-        <p className="footnote">
-          {t("You must be the payer or the recipient to record a repayment.")}
-        </p>
-        {err}
-        <div className="form-actions">
-          <button type="button" className="button secondary" onClick={close}>
-            {t("Cancel")}
-          </button>
-          <Submit busy={busy}>{t("Record repayment")}</Submit>
-        </div>
-      </form>
-    );
-  }
+  return null;
 }
-function ExpenseForm({ data, user, busy, save, error, close }) {
+function ExpenseForm({ data: allData, user, busy, save, error, close }) {
+  const data = { ...allData, members: allData.members.filter((m) => m.active) };
   const [total, setTotal] = useState(""),
     [mode, setMode] = useState("equal"),
     [selected, setSelected] = useState(data.members.map((m) => m.id)),
@@ -1898,13 +1715,8 @@ function ExpenseForm({ data, user, busy, save, error, close }) {
           />
         </Field>
         <Field label={t("Paid by")}>
-          <select name="payer_id" defaultValue={user.id}>
-            {data.members.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-                {m.id === user.id ? t(" (you)") : ""}
-              </option>
-            ))}
+          <select name="payer_id" value={user.id} readOnly>
+            <option value={user.id}>{user.name}</option>
           </select>
         </Field>
       </div>
@@ -1926,54 +1738,58 @@ function ExpenseForm({ data, user, busy, save, error, close }) {
             {t("Custom amounts")}
           </button>
         </div>
-        {data.members.map((m, i) => (
-          <div className="participant" key={m.id}>
-            <label>
-              <input
-                type="checkbox"
-                checked={selected.includes(m.id)}
-                onChange={(e) =>
-                  setSelected(
-                    e.target.checked
-                      ? data.members
-                          .map((x) => x.id)
-                          .filter((id) => id === m.id || selected.includes(id))
-                      : selected.filter((id) => id !== m.id),
-                  )
-                }
-              />
-              <Avatar name={m.name} index={i} />
-              <span>
-                {m.name}
-                {m.id === user.id ? t(" (you)") : ""}
-              </span>
-            </label>
-            {selected.includes(m.id) &&
-              (mode === "custom" ? (
+        {data.members
+          .filter((m) => m.active)
+          .map((m, i) => (
+            <div className="participant" key={m.id}>
+              <label>
                 <input
-                  className="share-input"
-                  aria-label={t("{0}'s share in USD", [m.name])}
-                  type="number"
-                  min="0"
-                  max="9999999.99"
-                  step="0.01"
-                  required
-                  placeholder="0.00"
-                  value={custom[m.id] || ""}
+                  type="checkbox"
+                  checked={selected.includes(m.id)}
                   onChange={(e) =>
-                    setCustom({
-                      ...custom,
-                      [m.id]: e.target.value,
-                    })
+                    setSelected(
+                      e.target.checked
+                        ? data.members
+                            .map((x) => x.id)
+                            .filter(
+                              (id) => id === m.id || selected.includes(id),
+                            )
+                        : selected.filter((id) => id !== m.id),
+                    )
                   }
                 />
-              ) : (
-                <strong>
-                  {money(shares.find((s) => s.user_id === m.id)?.amount || 0)}
-                </strong>
-              ))}
-          </div>
-        ))}
+                <Avatar name={m.name} index={i} />
+                <span>
+                  {m.name}
+                  {m.id === user.id ? t(" (you)") : ""}
+                </span>
+              </label>
+              {selected.includes(m.id) &&
+                (mode === "custom" ? (
+                  <input
+                    className="share-input"
+                    aria-label={t("{0}'s share in USD", [m.name])}
+                    type="number"
+                    min="0"
+                    max="9999999.99"
+                    step="0.01"
+                    required
+                    placeholder="0.00"
+                    value={custom[m.id] || ""}
+                    onChange={(e) =>
+                      setCustom({
+                        ...custom,
+                        [m.id]: e.target.value,
+                      })
+                    }
+                  />
+                ) : (
+                  <strong>
+                    {money(shares.find((s) => s.user_id === m.id)?.amount || 0)}
+                  </strong>
+                ))}
+            </div>
+          ))}
       </fieldset>
       <div
         className={

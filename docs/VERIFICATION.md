@@ -1,48 +1,32 @@
-# Verification record
+# Verification — collaboration v2
 
-Verified October 27, 2026 (America/Chicago).
+Tested on October 28, 2026 using an isolated PostgreSQL database, a separately built frontend, Node.js, Chromium/Playwright and axe-core. Synthetic browser screenshots live in `docs/desktop-overview.png`, `docs/mobile-overview.png` and `docs/notifications-mobile.png`.
 
-## Passed
+## Automated checks
 
-- Production frontend build.
-- 4 Node test cases: real PostgreSQL multi-user API lifecycle and isolation, exact monetary parsing, cent-preserving equal splits, and settlement invariants.
-- 2 Playwright test cases: end-to-end roommate workflows and keyboard/accessibility checks.
-- End-to-end coverage includes desktop and mobile accounts, household joining, chore completion/Undo/editing, equal and custom splitting, mismatched-share prevention, repayment, logout/login, and overflow checks at 375, 768, 1024, and 1440 pixels.
-- Automated WCAG 2 A / AA and 2.1 AA checks passed on login, dashboard, chore dialog, and mobile household screens. This is limited automated coverage, not an accessibility certification.
-- HTTPS health endpoint returned 200; HTTP redirects to HTTPS.
-- Application, reverse proxy, database, and daily backup timer are active. Certificate renewal is scheduled by Certbot.
-- Initial PostgreSQL custom-format backup created and its archive table of contents successfully read.
+- Production Vite build passed.
+- Node test suite: 13 tests including eight real-database workflow subtests, monetary invariants and exact registration-domain matching.
+- Playwright: seven complete browser tests passed, covering desktop/mobile roommates, administration, community moderation, registration/credential controls, English/Chinese and accessibility.
+- No untranslated literal labels found in the new user/admin screens; source diff whitespace check passed.
 
-## Corrections made during verification
+API tests verify single-use invite races, expiry/revocation, per-share accept/reject/withdrawal, exact rounding, no third-party debt rerouting, duplicate-decision rejection, concurrent payment reservations, recipient-only confirmation, partial/rejected payments, recurring-generation idempotency, future schedule reassignment, membership notifications, anonymous identity omission, cross-household isolation, reports/snapshots, moderation/muting, 1000 Unicode-code-point limits, former-member settlement privacy, retained account/household financial history, reasoned admin voids, public-signup bypass for manual creation and mandatory temporary-password changes. A queued request cannot create a household after its account is disabled while waiting for the transaction lock.
 
-- Qualified the date column in the chore query to fix ambiguous SQL ordering.
-- Improved supporting text contrast and text sizes based on screenshot review and measured contrast failures.
-- Made a closed mobile sidebar invisible to keyboard/accessibility navigation.
-- Set dialog focus to the first input after the native modal opens; verified Escape and return focus.
-- Stabilized screenshots by finishing transitions and dismissing notifications before capture.
+Browser coverage verifies complete UI flows for manual creation and first-login password change, configurable single-use invitations, household joining, anonymous chat and HTTPS links without image loading, reporting/hiding/resolving, completed-chore comments, leaving and historical settlements, notifications and mark-read, recurring chores, equal/custom split validation, accepting shares, submitting/confirming payment, profile/password/session management, registration pause/domain policy, close/archive confirmation, login/logout and audit history. Automated WCAG A/AA scans cover login, dashboard, chore dialog, mobile household, notifications and admin views. Overflow checks include phone and desktop sizes. This is automated coverage, not accessibility certification or user evaluation.
 
-## Remaining course deliverables
+## Corrections found during verification
 
-Real peer heuristic evaluation and a subsequent documented revision, the team's GitHub destination and instructor access, and the final recorded video remain team deliverables. The included evaluation protocol and video storyboard prepare those steps without claiming they have happened.
+- Payment form defaults now refresh when independently confirmed shares change the available payment amount.
+- Removed a duplicated language switch from standalone pages.
+- Recheck account/session validity after transaction-lock waits so queued operations cannot recreate membership after disable/closure.
+- Validate recurring intervals and retain independent occurrence uniqueness; allow reassignment of paused schedules after a member leaves.
+- Preserve all ledger rows and audit actor references during account closure/household archival; history now uses explicit voids instead of ordinary deletion.
 
-## Boundaries
+## Production and archive
 
-No real money is transferred. One household per account, USD only, and no email verification/recovery are intentional scope boundaries. Local backups do not protect against complete server loss; an off-server backup destination has not been configured. Browser coverage uses Chromium; Safari/Firefox and assistive-technology user testing remain useful follow-up checks.
+The stage 1 source, Git bundle, database and server configuration are preserved in `/var/backups/dwelltogether-stage1/`; checksums passed. Stage tag: `stage1-before-collaboration-v2`. The v2 database preparation verified that exactly one active administrator was copied with the identical password hash, no forced password change, and no household/expense data. Cutover completed successfully: HTTPS health returned 200, unauthenticated admin API returned 401, English/Chinese browser login screens loaded without runtime errors, and production contains exactly one retained administrator with zero households, expenses or messages. Application, nginx, PostgreSQL and the daily backup timer are active. A fresh v2 production dump was created and its archive contents verified. Cutover and rollback instructions are in `UPGRADE_V2.md`.
 
-## Administrator panel update — October 28, 2026
+## Remaining course deliverables and boundaries
 
-Added a protected `/admin` panel and server-side role checks. Regression tests for the existing roommate workflow, keyboard/accessibility behavior, and all four Node API/money tests passed. The dedicated administrator browser test passed after correcting a tab-switch rendering issue. It verifies registration cannot forge administrator status, normal members cannot use administrative endpoints, self-demotion/disable are rejected, disabled sessions are revoked, restore and role changes work, household rename/invitation rotation succeed, and audit entries are present. Mobile overflow and automated accessibility checks passed for the admin audit view.
+The app is implemented; real peer heuristic evaluation, a documented revision based on that evaluation, the team's final recorded video, and selecting/pushing the GitHub repository remain separate course deliverables. No peer results or recording are fabricated. Source is kept local per the owner's instruction.
 
-Production was backed up before applying additive schema changes. The administrative page returns HTTP 200 and its API returns HTTP 401 without authentication. Initial administrator access is granted to the user-authorized registered account via the audited server CLI; no credentials are stored in source code.
-
-## Chinese language support — October 28, 2026
-
-Added browser-language detection and a persistent manual English/Chinese switch across the app. Browser tests passed for `zh-CN`, `zh-TW`, English defaults, explicit language override, refresh/navigation persistence, blocked storage, and form draft preservation. The Chinese flow covers login errors, account/household creation, chores, custom expense splitting, administrator household rename, translated audit action labels, unchanged user-entered text, and phone layout/accessibility. Existing English household, administrator and accessibility tests also passed. Currency remains USD; browser-native validation controls may follow the browser/OS locale.
-
-## Extended administrator management — October 28, 2026
-
-All six browser tests passed, including the new management workflow and the prior English/Chinese, permissions, roommate and accessibility regressions. All five Node tests passed (API lifecycle/isolation, monetary invariants, and exact domain policy normalization/matching).
-
-The management test uses an isolated test database and synthetic accounts. It verifies signup pause in both the API and signup UI; exact domain allowlisting (rejecting suffix tricks and unlisted subdomains); unauthorized access denial; wrong admin-password rejection; profile/email uniqueness and login changes; password reset with old-password denial; session revocation; prevention of self-deletion and mismatched confirmations; hard deletion with affected shared expenses removed, unrelated expenses retained, shares removed and balances recalculated; deleted audit actors becoming anonymous; dissolution retaining member accounts without membership; audit records without plaintext passwords; and Chinese phone settings layout/accessibility.
-
-Tests use distinct simulated client IPs to avoid unrelated suites exhausting the shared production-configured request limits. Production rate limits are not disabled for testing. Production was backed up before schema migration; no production account or household was deleted and registration defaults remain open with no domain restriction.
+Currency is USD; no money moves through this app. Recurrence follows America/Chicago dates; notifications display timestamps in the browser locale. Email domain restrictions do not verify mailbox ownership, and no email-recovery service is configured. Chat last-seen is local to each browser; notification read state persists in the database. Chromium was tested; Safari/Firefox and assistive-technology user sessions were not. Backups are local; no off-server destination is configured.

@@ -1,14 +1,23 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import pg from "pg";
+import { generate, tx } from "../server/domain.js";
+process.loadEnvFile(".env.test");
+if (!new URL(process.env.DATABASE_URL).pathname.endsWith("_test"))
+  throw Error("Dedicated test database required");
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const base = process.env.TEST_URL || "http://127.0.0.1:3001";
+let clientIndex = 0;
 function client() {
   let cookie = "";
+  const ip = "198.51.100." + ++clientIndex;
   return async (path, method = "GET", body, expected = 200, headers = {}) => {
     const r = await fetch(base + "/api" + path, {
       method,
       headers: {
         "Content-Type": "application/json",
         "X-Dwell-Request": "1",
+        "X-Forwarded-For": ip,
         cookie,
         ...headers,
       },
@@ -16,181 +25,619 @@ function client() {
     });
     if (r.headers.get("set-cookie"))
       cookie = r.headers.get("set-cookie").split(";")[0];
-    const text = await r.text();
-    assert.equal(r.status, expected, `${method} ${path}: ${text}`);
-    return JSON.parse(text);
+    const data = await r.json();
+    if (expected !== null)
+      assert.equal(
+        r.status,
+        expected,
+        method + " " + path + ": " + JSON.stringify(data),
+      );
+    return expected === null ? { status: r.status, data } : data;
   };
 }
-test("real database multi-user household workflows, authorization, exact balances and repayments", async () => {
+const password = "test-v2-password-123";
+test("v2 transactional workflows, isolation, moderation, recurrence and retained history", async (t) => {
   const a = client(),
     b = client(),
-    c = client();
-  const suffix = Date.now();
-  await a("/auth/me", "GET", null, 401);
-  const { user: alice } = await a(
-    "/auth/register",
-    "POST",
-    {
-      name: "Alice Test",
-      email: `alice${suffix}@test.invalid`,
-      password: "a-test-password-123",
-    },
-    201,
-  );
-  await a("/auth/me", "GET");
-  const h = await a("/households", "POST", { name: "API test household" }, 201);
-  const { user: bob } = await b(
-    "/auth/register",
-    "POST",
-    {
-      name: "Bob Test",
-      email: `bob${suffix}@test.invalid`,
-      password: "a-test-password-123",
-    },
-    201,
-  );
-  await b("/households/join", "POST", { code: "NOT-A-CODE" }, 404);
-  await b("/households/join", "POST", { code: h.invite_code });
-  const { user: eve } = await c(
-    "/auth/register",
-    "POST",
-    {
-      name: "Eve Test",
-      email: `eve${suffix}@test.invalid`,
-      password: "a-test-password-123",
-    },
-    201,
-  );
-  await c("/households", "POST", { name: "Other household" }, 201);
-  const chore = await a(
-    "/chores",
-    "POST",
-    {
-      title: "Buy soap",
-      assignee_id: bob.id,
-      due_date: "2026-11-01",
-      notes: "Unscented",
-    },
-    201,
-  );
-  await c("/chores/" + chore.id, "PATCH", { completed: true }, 404);
-  await a(
-    "/chores",
-    "POST",
-    { title: "Bad assignment", assignee_id: eve.id, due_date: "2026-11-01" },
-    400,
-  );
-  await a(
-    "/chores",
-    "POST",
-    { title: "Bad date", assignee_id: alice.id, due_date: "2026-02-30" },
-    400,
-  );
-  await b("/chores/" + chore.id, "PATCH", { completed: true });
-  let d = await a("/household");
-  assert.ok(d.chores[0].completed_at);
-  assert.equal(d.chores[0].completed_by, bob.id);
-  await b("/chores/" + chore.id, "PATCH", { completed: false });
-  const expense = await a(
-    "/expenses",
-    "POST",
-    {
-      title: "Soap",
-      amount: "10.01",
-      payer_id: alice.id,
-      split_mode: "equal",
-      shares: [{ user_id: alice.id }, { user_id: bob.id }],
-    },
-    201,
-  );
-  assert.deepEqual(
-    expense.shares.map((s) => s.amount),
-    [501, 500],
-  );
-  d = await b("/household");
-  assert.equal(d.balances.find((x) => x.id === alice.id).balance, 500);
-  assert.equal(d.balances.find((x) => x.id === bob.id).balance, -500);
-  assert.equal((await c("/household")).expenses.length, 0);
-  await c("/expenses/" + expense.id, "DELETE", null, 404);
-  await b("/expenses/" + expense.id, "DELETE", null, 404);
-  await a(
-    "/expenses",
-    "POST",
-    {
-      title: "Invalid share",
-      amount: "5.00",
-      payer_id: alice.id,
-      split_mode: "custom",
-      shares: [{ user_id: alice.id, amount: "4.99" }],
-    },
-    400,
-  );
-  await a(
-    "/expenses",
-    "POST",
-    {
-      title: "Cross household share",
-      amount: "5",
-      payer_id: alice.id,
-      split_mode: "equal",
-      shares: [{ user_id: eve.id }],
-    },
-    400,
-  );
-  const custom = await b(
-    "/expenses",
-    "POST",
-    {
-      title: "Custom purchase",
-      amount: "7.00",
-      payer_id: bob.id,
-      split_mode: "custom",
-      shares: [
-        { user_id: alice.id, amount: "2.00" },
-        { user_id: bob.id, amount: "5.00" },
-      ],
-    },
-    201,
-  );
-  d = await a("/household");
-  assert.equal(d.balances.find((x) => x.id === alice.id).balance, 300);
-  assert.equal(d.balances.find((x) => x.id === bob.id).balance, -300);
-  const repayment = await b(
-    "/repayments",
-    "POST",
-    { from_id: bob.id, to_id: alice.id, amount: "3.00" },
-    201,
-  );
-  d = await a("/household");
-  assert.ok(d.balances.every((x) => x.balance === 0));
-  assert.equal(d.transfers.length, 0);
-  await a(
-    "/repayments",
-    "POST",
-    { from_id: alice.id, to_id: alice.id, amount: "1" },
-    400,
-  );
-  await c("/repayments/" + repayment.id, "DELETE", null, 404);
-  await b("/repayments/" + repayment.id, "DELETE");
-  await b("/expenses/" + custom.id, "DELETE");
-  await a("/expenses/" + expense.id, "DELETE");
-  await a("/chores/" + chore.id, "DELETE");
-  d = await b("/household");
-  assert.ok(d.balances.every((x) => x.balance === 0));
-  assert.equal(d.chores.length, 0);
-  await a("/chores", "POST", {}, 403, { origin: "https://evil.invalid" });
-  await a("/chores", "POST", {}, 403, { "X-Dwell-Request": "" });
-  await a("/auth/logout", "POST");
-  await a("/household", "GET", null, 401);
-  await a(
-    "/auth/login",
-    "POST",
-    { email: `alice${suffix}@test.invalid`, password: "wrong" },
-    401,
-  );
-  await a("/auth/login", "POST", {
-    email: `alice${suffix}@test.invalid`,
-    password: "a-test-password-123",
-  });
-  await a("/household");
+    c = client(),
+    outside = client(),
+    admin = client(),
+    suffix = Date.now();
+  let A, B, C, H, ADMIN, expense, payment, chore;
+  const register = async (call, name) =>
+    (
+      await call(
+        "/auth/register",
+        "POST",
+        { name, email: `${name}-${suffix}@test.invalid`, password },
+        201,
+      )
+    ).user;
+  try {
+    await t.test(
+      "registration, current administrator and single use invite concurrency",
+      async () => {
+        await pool.query(
+          "UPDATE site_settings SET registration_enabled=true,allowed_email_domains='{}'",
+        );
+        A = await register(a, "Alice");
+        B = await register(b, "Bob");
+        C = await register(c, "Cam");
+        await register(outside, "Eve");
+        ADMIN = await register(admin, "Administrator");
+        await pool.query("UPDATE users SET is_admin=true WHERE id=$1", [
+          ADMIN.id,
+        ]);
+        await a("/admin/users", "GET", null, 403);
+        H = await a("/households", "POST", { name: "V2 test" }, 201);
+        const inv = await a("/invitations", "POST", { hours: 1 }, 201);
+        const results = await Promise.all([
+          b("/households/join", "POST", { code: inv.code }, null),
+          c("/households/join", "POST", { code: inv.code }, null),
+        ]);
+        assert.deepEqual(results.map((x) => x.status).sort(), [200, 409]);
+        const loser = results[0].status === 200 ? c : b;
+        const inv2 = await a("/invitations", "POST", { hours: 24 }, 201);
+        await loser("/households/join", "POST", { code: inv2.code });
+        const history = await a("/invitations");
+        assert.ok(history.every((i) => i.used_by && i.used_at));
+        assert.ok(
+          (await b("/notifications")).items.some(
+            (n) => n.kind === "member.joined",
+          ),
+        );
+        const unused = await a("/invitations", "POST", { hours: 1 }, 201);
+        await b("/invitations/" + unused.id, "DELETE", null, 409);
+        await a("/invitations/" + unused.id, "DELETE");
+        await outside("/households/join", "POST", { code: unused.code }, 409);
+        const expired = await a("/invitations", "POST", { hours: 1 }, 201);
+        await pool.query(
+          "UPDATE invitations SET expires_at=now()-interval '1 second' WHERE id=$1",
+          [expired.id],
+        );
+        await outside("/households/join", "POST", { code: expired.code }, 409);
+        await outside(
+          "/households",
+          "POST",
+          { name: "Private other home" },
+          201,
+        );
+      },
+    );
+    await t.test(
+      "per-share decisions, direct pairs, exact cents, rejected and withdrawn shares",
+      async () => {
+        expense = await a(
+          "/expenses",
+          "POST",
+          {
+            title: "Supplies",
+            amount: "30.01",
+            payer_id: A.id,
+            split_mode: "equal",
+            shares: [A, B, C].map((u) => ({ user_id: u.id })),
+          },
+          201,
+        );
+        assert.deepEqual((await b("/ledger")).transfers, []);
+        await outside(
+          "/expenses/" + expense.id + "/decision",
+          "POST",
+          { accept: true },
+          409,
+        );
+        await b("/expenses/" + expense.id + "/decision", "POST", {
+          accept: true,
+        });
+        await b(
+          "/expenses/" + expense.id + "/decision",
+          "POST",
+          { accept: true },
+          409,
+        );
+        await c(
+          "/expenses/" + expense.id + "/decision",
+          "POST",
+          { accept: false },
+          400,
+        );
+        await c("/expenses/" + expense.id + "/decision", "POST", {
+          accept: false,
+          reason: "Not mine",
+        });
+        let l = await a("/ledger");
+        assert.deepEqual(l.transfers, [
+          { from_id: B.id, to_id: A.id, amount: 1000 },
+        ]);
+        assert.equal(
+          l.expenses[0].shares.find((s) => s.user_id === A.id).amount,
+          1001,
+        );
+        const cb = await b(
+          "/expenses",
+          "POST",
+          {
+            title: "Other purchase",
+            amount: "4",
+            payer_id: B.id,
+            split_mode: "custom",
+            shares: [{ user_id: C.id, amount: "4" }],
+          },
+          201,
+        );
+        await c("/expenses/" + cb.id + "/decision", "POST", { accept: true });
+        const house = await a("/household");
+        assert.ok(
+          house.transfers.some(
+            (p) => p.from_id === C.id && p.to_id === B.id && p.amount === 400,
+          ),
+        );
+        assert.ok(
+          !house.transfers.some((p) => p.from_id === C.id && p.to_id === A.id),
+        );
+        const pending = await a(
+          "/expenses",
+          "POST",
+          {
+            title: "Withdraw",
+            amount: "2",
+            payer_id: A.id,
+            split_mode: "equal",
+            shares: [{ user_id: B.id }, { user_id: C.id }],
+          },
+          201,
+        );
+        await b("/expenses/" + pending.id + "/decision", "POST", {
+          accept: true,
+        });
+        await a("/expenses/" + pending.id + "/withdraw", "POST");
+        await c(
+          "/expenses/" + pending.id + "/decision",
+          "POST",
+          { accept: true },
+          409,
+        );
+        await a("/expenses/" + expense.id, "DELETE", null, 403);
+        await b(
+          "/expenses",
+          "POST",
+          {
+            title: "Pretend payer",
+            amount: "1",
+            payer_id: A.id,
+            split_mode: "equal",
+            shares: [{ user_id: B.id }],
+          },
+          400,
+        );
+      },
+    );
+    await t.test(
+      "only payer submits, concurrent pending payments reserve balance, recipient confirms",
+      async () => {
+        await a(
+          "/repayments",
+          "POST",
+          { from_id: B.id, to_id: A.id, household_id: H.id, amount: "11" },
+          400,
+        );
+        const body = {
+          from_id: B.id,
+          to_id: A.id,
+          household_id: H.id,
+          amount: "7",
+        };
+        const results = await Promise.all([
+          b("/repayments", "POST", body, null),
+          b("/repayments", "POST", body, null),
+        ]);
+        assert.deepEqual(results.map((r) => r.status).sort(), [201, 400]);
+        payment = results.find((r) => r.status === 201).data;
+        assert.equal(
+          (await b("/ledger")).transfers.find((p) => p.to_id === A.id).amount,
+          1100,
+        );
+        await b(
+          "/repayments/" + payment.id + "/decision",
+          "POST",
+          { accept: true },
+          409,
+        );
+        await outside(
+          "/repayments/" + payment.id + "/decision",
+          "POST",
+          { accept: true },
+          409,
+        );
+        await a("/repayments/" + payment.id + "/decision", "POST", {
+          accept: false,
+          reason: "Not received",
+        });
+        assert.equal(
+          (await b("/ledger")).transfers.find((p) => p.to_id === A.id).amount,
+          1100,
+        );
+        payment = await b(
+          "/repayments",
+          "POST",
+          { ...body, amount: "3.25" },
+          201,
+        );
+        await a("/repayments/" + payment.id + "/decision", "POST", {
+          accept: true,
+        });
+        await a(
+          "/repayments/" + payment.id + "/decision",
+          "POST",
+          { accept: true },
+          409,
+        );
+        assert.equal(
+          (await b("/ledger")).transfers.find((p) => p.to_id === A.id).amount,
+          775,
+        );
+        await b("/repayments/" + payment.id, "DELETE", null, 403);
+        assert.ok(
+          (await b("/notifications")).items.some(
+            (n) => n.kind === "payment.accepted",
+          ),
+        );
+      },
+    );
+    await t.test(
+      "recurring instances idempotent, chore notifications, completed comments and anonymous isolation",
+      async () => {
+        chore = await a(
+          "/chores",
+          "POST",
+          {
+            title: "Trash every two weeks",
+            due_date: "2026-11-01",
+            assignee_id: B.id,
+            every_weeks: 2,
+          },
+          201,
+        );
+        await outside("/chores/" + chore.id, "PATCH", { completed: true }, 404);
+        await b(
+          "/messages",
+          "POST",
+          { chore_id: chore.id, body: "Too early" },
+          400,
+        );
+        await pool.query(
+          "UPDATE chore_series SET next_due=(now() AT TIME ZONE 'America/Chicago')::date-14 WHERE id=$1",
+          [chore.series_id],
+        );
+        await tx(pool, generate);
+        const first = (
+          await pool.query(
+            "SELECT count(*)::int n FROM chores WHERE series_id=$1",
+            [chore.series_id],
+          )
+        ).rows[0].n;
+        await tx(pool, generate);
+        assert.equal(
+          (
+            await pool.query(
+              "SELECT count(*)::int n FROM chores WHERE series_id=$1",
+              [chore.series_id],
+            )
+          ).rows[0].n,
+          first,
+        );
+        assert.equal(first, 3);
+        await b("/chores/" + chore.id, "PATCH", { completed: true });
+        const m = await b(
+          "/messages",
+          "POST",
+          { chore_id: chore.id, body: "很干净 👏", anonymous: true },
+          201,
+        );
+        const messages = await a("/messages?chore_id=" + chore.id);
+        assert.equal(messages.items[0].author_id, null);
+        assert.equal(messages.items[0].author_name, null);
+        assert.equal(messages.items[0].mine, false);
+        assert.equal(messages.items[0].body, "很干净 👏");
+        await outside("/messages?chore_id=" + chore.id, "GET", null, 404);
+        await outside(
+          "/messages/" + m.id + "/report",
+          "POST",
+          { reason: "intrusion" },
+          404,
+        );
+        await a(
+          "/messages/" + m.id + "/report",
+          "POST",
+          { reason: "Review this" },
+          201,
+        );
+        await a(
+          "/messages/" + m.id + "/report",
+          "POST",
+          { reason: "Again" },
+          409,
+        );
+        const report = (await admin("/admin/reports")).items.find(
+          (r) => r.message_id === m.id,
+        );
+        assert.equal(report.author_id, B.id);
+        assert.equal(report.snapshot, "很干净 👏");
+        const inspected = await admin(
+          "/admin/community/messages?household_id=" + H.id,
+        );
+        assert.equal(
+          inspected.items.find((x) => x.id === m.id).author_id,
+          B.id,
+        );
+        await admin("/admin/messages/" + m.id + "/hide", "POST", {
+          reason: "Moderated",
+        });
+        assert.equal(
+          (await a("/messages?chore_id=" + chore.id)).items[0].body,
+          "",
+        );
+        await admin("/admin/reports/" + report.id, "PATCH", {
+          status: "resolved",
+          reason: "Hidden",
+        });
+        await admin("/admin/users/" + B.id + "/mute", "POST", {
+          hours: 1,
+          reason: "Spam",
+        });
+        await b("/messages", "POST", { body: "Muted" }, 403);
+        await admin("/admin/users/" + B.id + "/mute", "POST", {
+          hours: 0,
+          reason: "Resolved",
+        });
+        await b(
+          "/messages",
+          "POST",
+          { body: "😀".repeat(1000), anonymous: true },
+          201,
+        );
+        await b("/messages", "POST", { body: "😀".repeat(1001) }, 400);
+        assert.ok((await a("/chat/unread?after=0")).count > 0);
+        await a("/chores/" + chore.id, "PATCH", {
+          title: "New trash",
+          due_date: "2026-11-03",
+          assignee_id: B.id,
+          every_weeks: 3,
+          scope: "future",
+        });
+        await a("/series/" + chore.series_id, "PATCH", { active: false });
+        await a("/series/" + chore.series_id, "PATCH", { active: true });
+        const ns = (await a("/notifications")).items;
+        assert.ok(ns.some((n) => n.kind === "chore.completed"));
+        assert.ok(ns.some((n) => n.kind === "chore.updated"));
+        await a("/notifications/read", "POST", {});
+        assert.equal((await a("/notifications")).unread, 0);
+      },
+    );
+    await t.test(
+      "leave with debt, invalidated invitation, private settlement access and household archive",
+      async () => {
+        const invite = await b("/invitations", "POST", { hours: 24 }, 201);
+        await b("/household/leave", "POST");
+        assert.equal((await b("/auth/me")).user.household_id, null);
+        await b("/messages", "GET", null, 409);
+        await b("/household", "GET", null, 409);
+        await b(
+          "/ledger?household_id=" + (await outside("/household")).household.id,
+          "GET",
+          null,
+          404,
+        );
+        const p = await b(
+          "/repayments",
+          "POST",
+          { from_id: B.id, to_id: A.id, household_id: H.id, amount: "1" },
+          201,
+        );
+        await a("/repayments/" + p.id + "/decision", "POST", { accept: true });
+        assert.equal(
+          (await b("/ledger")).transfers.find((t) => t.to_id === A.id).amount,
+          675,
+        );
+        assert.ok(
+          (await b("/invitations")).find((i) => i.id === invite.id).revoked_at,
+        );
+        const house = await a("/household");
+        assert.ok(
+          house.series.find((s) => s.id === chore.series_id).active === false,
+        );
+        assert.ok(
+          house.chores
+            .filter((x) => x.assignee_id === B.id)
+            .every((x) => x.completed_at),
+        );
+        assert.ok(
+          (await a("/notifications")).items.some(
+            (n) => n.kind === "member.left",
+          ),
+        );
+        await a("/series/" + chore.series_id, "PATCH", {
+          title: "Reassigned schedule",
+          assignee_id: A.id,
+          next_due: "2027-01-01",
+          every_weeks: 2,
+        });
+        await a("/series/" + chore.series_id, "PATCH", { active: true });
+        assert.equal(
+          (await a("/household")).series.find((s) => s.id === chore.series_id)
+            .assignee_id,
+          A.id,
+        );
+        const before = (await b("/ledger")).events.length;
+        await admin("/households/" + H.id, "DELETE", {}, 404); // namespaced endpoint only
+        await admin("/admin/households/" + H.id, "DELETE", {
+          confirmation: H.name,
+          current_password: password,
+        });
+        assert.equal((await a("/auth/me")).user.household_id, null);
+        assert.equal((await b("/ledger")).events.length, before);
+        assert.ok((await b("/ledger")).groups[0].archived_at);
+      },
+    );
+    await t.test(
+      "administrator voids preserve ledger and closing users anonymizes without destroying history",
+      async () => {
+        const before = (await admin("/admin/finance?household_id=" + H.id))
+          .events.length;
+        await admin("/admin/finance/expenses/" + expense.id + "/void", "POST", {
+          reason: "Duplicate",
+          current_password: password,
+        });
+        await admin(
+          "/admin/finance/expenses/" + expense.id + "/void",
+          "POST",
+          { reason: "Again", current_password: password },
+          409,
+        );
+        let l = await admin("/admin/finance?household_id=" + H.id);
+        assert.equal(l.events.length, before + 1);
+        assert.ok(
+          l.transfers.some((p) => p.from_id === A.id && p.to_id === B.id),
+        );
+        await admin(
+          "/admin/finance/repayments/" + payment.id + "/void",
+          "POST",
+          { reason: "Incorrect record", current_password: password },
+        );
+        await admin("/admin/users/" + C.id, "DELETE", {
+          confirmation: C.email,
+          current_password: password,
+        });
+        await c("/auth/me", "GET", null, 401);
+        l = await admin("/admin/finance?household_id=" + H.id);
+        assert.ok(l.members.find((m) => m.id === C.id).deleted);
+        assert.ok(l.expenses.length >= 3);
+        assert.ok(l.repayments.length >= 3);
+        const audit = await admin("/admin/audit");
+        assert.ok(audit.items.some((x) => x.action === "finance.void"));
+        assert.ok(audit.items.some((x) => x.action === "user.delete"));
+      },
+    );
+    await t.test(
+      "manual creation bypasses closed signup, forces new password, admin credentials and role protections",
+      async () => {
+        await admin("/admin/settings", "PATCH", {
+          registration_enabled: false,
+          allowed_email_domains: ["uic.edu"],
+        });
+        const d = client();
+        await d(
+          "/auth/register",
+          "POST",
+          {
+            name: "Blocked",
+            email: `blocked-${suffix}@test.invalid`,
+            password,
+          },
+          403,
+        );
+        const u = await admin(
+          "/admin/users",
+          "POST",
+          {
+            name: "Created manually",
+            email: `manual-${suffix}@test.invalid`,
+            password,
+            current_password: password,
+          },
+          201,
+        );
+        await d("/auth/login", "POST", { email: u.email, password });
+        assert.equal((await d("/auth/me")).user.must_change_password, true);
+        await d("/households", "POST", { name: "No" }, 403);
+        await d("/auth/password", "POST", {
+          current_password: password,
+          password: "changed-password-456",
+        });
+        await d("/auth/me", "GET", null, 401);
+        await d("/auth/login", "POST", {
+          email: u.email,
+          password: "changed-password-456",
+        });
+        assert.equal((await d("/auth/me")).user.must_change_password, false);
+        await admin("/admin/users/" + u.id + "/profile", "PATCH", {
+          name: "Renamed",
+          email: `renamed-${suffix}@test.invalid`,
+          current_password: password,
+        });
+        await d("/auth/me", "GET", null, 401);
+        await admin("/admin/users/" + u.id + "/password", "POST", {
+          password: "reset-password-789",
+          current_password: password,
+        });
+        await d("/auth/login", "POST", {
+          email: `renamed-${suffix}@test.invalid`,
+          password: "reset-password-789",
+        });
+        assert.equal((await d("/auth/me")).user.must_change_password, true);
+        await admin(
+          "/admin/users/" + ADMIN.id,
+          "PATCH",
+          { disabled: true },
+          400,
+        );
+        await admin("/admin/settings", "PATCH", {
+          registration_enabled: true,
+          allowed_email_domains: [],
+        });
+      },
+    );
+    await t.test(
+      "queued membership mutation cannot revive an account disabled while waiting",
+      async () => {
+        const stale = client();
+        const user = await register(stale, "Queued");
+        const lock = await pool.connect();
+        try {
+          await lock.query("BEGIN");
+          await lock.query("SELECT pg_advisory_xact_lock(4092026)");
+          const pending = stale(
+            "/households",
+            "POST",
+            { name: "Must never be created" },
+            null,
+          );
+          let waiting = false;
+          for (let n = 0; n < 50; n++) {
+            const q = await pool.query(
+              "SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event='advisory'",
+            );
+            if (q.rowCount) {
+              waiting = true;
+              break;
+            }
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          assert.ok(waiting, "request should wait on lock");
+          await lock.query(
+            "UPDATE users SET disabled=true,session_version=session_version+1 WHERE id=$1",
+            [user.id],
+          );
+          await lock.query("COMMIT");
+          assert.equal((await pending).status, 401);
+          assert.equal(
+            (
+              await pool.query("SELECT household_id FROM users WHERE id=$1", [
+                user.id,
+              ])
+            ).rows[0].household_id,
+            null,
+          );
+        } finally {
+          await lock.query("ROLLBACK");
+          lock.release();
+        }
+      },
+    );
+  } finally {
+    await pool.query(
+      "UPDATE site_settings SET registration_enabled=true,allowed_email_domains='{}'",
+    );
+    await pool.end();
+  }
 });
