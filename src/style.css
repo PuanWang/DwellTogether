@@ -2714,3 +2714,72 @@ h1,
     font-size: 11px;
   }
 }
+.language-bar {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 5px 24px;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 45;
+  font-size: 12px;
+  color: #425a3b;
+}
+.language-bar > div {
+  display: flex;
+  gap: 4px;
+}
+.language-bar button {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: #425a3b;
+  padding: 5px 12px;
+  min-height: 32px;
+}
+.language-bar button[aria-pressed="true"] {
+  background: #eaf1e6;
+  border-color: #c6d8bb;
+  font-weight: 700;
+}
+.sidebar {
+  top: 44px;
+}
+.app-shell,
+.auth-page,
+.onboarding,
+.loading,
+.admin-shell {
+  min-height: calc(100vh - 44px);
+}
+html[lang="zh-CN"] {
+  font-family: "DM Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+html[lang="zh-CN"] .eyebrow {
+  letter-spacing: 1px;
+}
+html[lang="zh-CN"] .brand small {
+  letter-spacing: 1px;
+}
+html[lang="zh-CN"] h1,
+html[lang="zh-CN"] h2 {
+  letter-spacing: 0;
+}
+html[lang="zh-CN"] .auth-story-main h1 {
+  line-height: 1.5;
+}
+@media (max-width: 760px) {
+  .language-bar {
+    padding-right: 16px;
+  }
+  .auth-form-wrap {
+    min-height: calc(100dvh - 44px);
+  }
+  .sidebar {
+    top: 44px;
+  }
+}

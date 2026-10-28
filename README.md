@@ -86,3 +86,11 @@ sudo node --env-file=/etc/dwelltogether.env server/promote-admin.js user@example
 This does not create an account or password. The CLI grant is logged as `user.bootstrap_admin`. There is no default administrator password or registration-based automatic privilege grant. Refresh the page after a grant to reveal the entry.
 
 `tests/browser/admin.spec.js` uses only the dedicated `_test` database and covers unauthorized access, forged registration fields, self-protection, session revocation, restore, live role changes, household changes, audit records, mobile overflow, and automated accessibility.
+
+## Language support
+
+The interface supports English and Simplified Chinese. On a first visit, a primary browser language starting with `zh` (including `zh-CN`, `zh-TW`, or `zh-HK`) selects Chinese; other languages default to English. The language bar is available on login, onboarding, household, and admin pages. A manual selection takes priority and is saved to `localStorage` as `dwell.language`, synchronized across tabs, and kept across refreshes and sign-in/out. If storage is unavailable, switching still works for the current page.
+
+Switching rerenders the UI without reloading or resetting form drafts. Document language/title, dates, monetary formatting, accessible labels, validation errors, and admin action labels follow the choice. Names, household names, chore/expense descriptions, and audit values entered by users are not translated. Currency remains USD. English is the source-message fallback; Chinese messages live in `src/zh.json`, with language selection and interpolation in `src/i18n.jsx`.
+
+`tests/browser/language.spec.js` covers automatic detection (including traditional-Chinese browser locales), manual overrides/persistence, unavailable browser storage, preserved drafts and user content, Chinese household/admin workflows, translated server errors, responsive layout, and accessibility.

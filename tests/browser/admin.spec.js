@@ -143,7 +143,7 @@ test("admin permissions, account session revocation, household controls and audi
     expect(after.household.name).toBe(`Updated home ${suffix}`);
     await page.getByRole("button", { name: "Audit log" }).click();
     await expect(
-      page.getByText("household · rotate invite", { exact: true }).first(),
+      page.getByText("Invitation code reset", { exact: true }).first(),
     ).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     expect(

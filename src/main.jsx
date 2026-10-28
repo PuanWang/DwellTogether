@@ -27,21 +27,26 @@ import {
 } from "lucide-react";
 import "./style.css";
 import AdminPanel from "./AdminPanel.jsx";
+import { t, locale, useLanguage, LanguageSwitch } from "./i18n.jsx";
 const money = (n) =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
-    n / 100,
-  );
+  new Intl.NumberFormat(locale(), {
+    style: "currency",
+    currency: "USD",
+  }).format(n / 100);
 const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 const dateLabel = (d) =>
-  new Date(d + "T12:00:00").toLocaleDateString("en-US", {
+  new Date(d + "T12:00:00").toLocaleDateString(locale(), {
     month: "short",
     day: "numeric",
   });
 const timestamp = (d) =>
-  new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  new Date(d).toLocaleDateString(locale(), {
+    month: "short",
+    day: "numeric",
+  });
 const initials = (n) =>
   n
     .split(" ")
@@ -52,8 +57,15 @@ const initials = (n) =>
 async function api(url, method = "GET", body) {
   const r = await fetch("/api" + url, {
     method,
-    headers: { "Content-Type": "application/json", "X-Dwell-Request": "1" },
-    ...(body ? { body: JSON.stringify(body) } : {}),
+    headers: {
+      "Content-Type": "application/json",
+      "X-Dwell-Request": "1",
+    },
+    ...(body
+      ? {
+          body: JSON.stringify(body),
+        }
+      : {}),
   });
   const data = await r.json();
   if (!r.ok) {
@@ -71,7 +83,7 @@ function Brand() {
       </span>
       <span>
         Dwell<span className="brand-light">Together</span>
-        <small>SHARED HOME. SHARED CARE.</small>
+        <small>{t("SHARED HOME. SHARED CARE.")}</small>
       </span>
     </div>
   );
@@ -110,7 +122,7 @@ function Submit({ busy, children }) {
       {busy ? (
         <>
           <LoaderCircle size={17} className="spin" />
-          Saving…
+          {t("Saving\u2026")}
         </>
       ) : (
         children
@@ -119,6 +131,7 @@ function Submit({ busy, children }) {
   );
 }
 function App() {
+  useLanguage();
   const [user, setUser] = useState(null),
     [data, setData] = useState(null),
     [boot, setBoot] = useState(true),
@@ -131,7 +144,10 @@ function App() {
     [filter, setFilter] = useState("open");
   const timer = useRef();
   function notify(message, undo) {
-    setToast({ message, undo });
+    setToast({
+      message,
+      undo,
+    });
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setToast(null), undo ? 10000 : 5000);
   }
@@ -156,10 +172,10 @@ function App() {
           .then(setData)
           .catch(() => {});
     };
-    const t = setInterval(reload, 30000);
+    const refreshInterval = setInterval(reload, 30000);
     window.addEventListener("focus", reload);
     return () => {
-      clearInterval(t);
+      clearInterval(refreshInterval);
       window.removeEventListener("focus", reload);
     };
   }, [user?.household_id]);
@@ -182,7 +198,9 @@ function App() {
   }
   async function toggle(c) {
     try {
-      await mutate("/chores/" + c.id, "PATCH", { completed: !c.completed_at });
+      await mutate("/chores/" + c.id, "PATCH", {
+        completed: !c.completed_at,
+      });
       notify(
         c.completed_at
           ? "Chore moved back to to-do."
@@ -192,7 +210,9 @@ function App() {
             await mutate(
               "/chores/" + c.id,
               "PATCH",
-              { completed: !!c.completed_at },
+              {
+                completed: !!c.completed_at,
+              },
               "Change undone.",
             );
           } catch (e) {
@@ -205,17 +225,17 @@ function App() {
     }
   }
   const nav = [
-    ["overview", LayoutDashboard, "Overview"],
-    ["chores", ListChecks, "Chores"],
-    ["expenses", Wallet, "Expenses"],
-    ["household", Users, "Household"],
+    ["overview", LayoutDashboard, t("Overview")],
+    ["chores", ListChecks, t("Chores")],
+    ["expenses", Wallet, t("Expenses")],
+    ["household", Users, t("Household")],
   ];
   if (boot)
     return (
       <div className="loading">
         <Brand />
         <LoaderCircle className="spin" />
-        <p>Making room for you…</p>
+        <p>{t("Making room for you\u2026")}</p>
       </div>
     );
   if (!user) return <Auth onDone={refresh} initialError={error} />;
@@ -224,10 +244,10 @@ function App() {
       return (
         <div className="loading">
           <Brand />
-          <h1>Administrator access required</h1>
-          <p>This account does not have access to the admin panel.</p>
+          <h1>{t("Administrator access required")}</h1>
+          <p>{t("This account does not have access to the admin panel.")}</p>
           <a className="button primary" href="/">
-            Back to home
+            {t("Back to home")}
           </a>
         </div>
       );
@@ -247,16 +267,17 @@ function App() {
   if (!data)
     return (
       <div className="loading">
-        <p role="alert">{error || "Loading your household…"}</p>
+        <p role="alert">{t(error) || t("Loading your household\u2026")}</p>
         <button
           className="button"
           onClick={() => refresh().catch((e) => setError(e.message))}
         >
-          Try again
+          {t("Try again")}
         </button>
       </div>
     );
-  const name = (id) => data.members.find((m) => m.id === id)?.name || "Member";
+  const name = (id) =>
+    data.members.find((m) => m.id === id)?.name || t("Member");
   const mine = data.chores.filter(
       (c) => c.assignee_id === user.id && !c.completed_at,
     ),
@@ -270,7 +291,9 @@ function App() {
       <div className={"chore-row " + (c.completed_at ? "is-done" : "")}>
         <button
           className="check-button"
-          aria-label={(c.completed_at ? "Reopen " : "Complete ") + c.title}
+          aria-label={
+            (c.completed_at ? t("Reopen ") : t("Complete ")) + c.title
+          }
           disabled={busy}
           onClick={() => toggle(c)}
         >
@@ -278,16 +301,24 @@ function App() {
         </button>
         <button
           className="row-main"
-          onClick={() => setModal({ type: "chore", item: c })}
+          onClick={() =>
+            setModal({
+              type: "chore",
+              item: c,
+            })
+          }
         >
           <strong>{c.title}</strong>
           <span>
             {name(c.assignee_id)}
-            {c.assignee_id === user.id ? " (you)" : ""}
+            {c.assignee_id === user.id ? t(" (you)") : ""}
             <span className="dot">·</span>
             {c.completed_at
-              ? `Completed ${timestamp(c.completed_at)} by ${name(c.completed_by)}`
-              : `Due ${dateLabel(c.due_date)}`}
+              ? t("Completed {0} by {1}", [
+                  timestamp(c.completed_at),
+                  name(c.completed_by),
+                ])
+              : t("Due {0}", [dateLabel(c.due_date)])}
           </span>
         </button>
         <span
@@ -303,17 +334,22 @@ function App() {
           }
         >
           {c.completed_at
-            ? "Done"
+            ? t("Done")
             : c.due_date < today()
-              ? "Overdue"
+              ? t("Overdue")
               : c.due_date === today()
-                ? "Today"
-                : "Upcoming"}
+                ? t("Today")
+                : t("Upcoming")}
         </span>
         <button
           className="icon-button edit"
-          aria-label={"Edit " + c.title}
-          onClick={() => setModal({ type: "chore", item: c })}
+          aria-label={t("Edit ") + c.title}
+          onClick={() =>
+            setModal({
+              type: "chore",
+              item: c,
+            })
+          }
         >
           <Pencil size={16} />
         </button>
@@ -324,7 +360,12 @@ function App() {
     return (
       <button
         className="expense-row"
-        onClick={() => setModal({ type: "expense-detail", item: e })}
+        onClick={() =>
+          setModal({
+            type: "expense-detail",
+            item: e,
+          })
+        }
       >
         <span className="expense-icon">
           <Receipt size={19} />
@@ -332,14 +373,16 @@ function App() {
         <span className="row-main">
           <strong>{e.title}</strong>
           <span>
-            {name(e.payer_id)} paid · {timestamp(e.created_at)} ·{" "}
-            {e.shares.length} {e.shares.length === 1 ? "person" : "people"}
+            {name(e.payer_id)}
+            {" " + t("paid \xB7") + " "}
+            {timestamp(e.created_at)} · {e.shares.length}{" "}
+            {e.shares.length === 1 ? t("person") : t("people")}
           </span>
         </span>
         <span className="amount">
           {money(e.amount)}
           <small>
-            {e.split_mode === "equal" ? "Split equally" : "Custom split"}
+            {e.split_mode === "equal" ? t("Split equally") : t("Custom split")}
           </small>
         </span>
         <ChevronRight size={16} />
@@ -364,13 +407,13 @@ function App() {
             <strong>{data.household.name}</strong>
             <small>
               {data.members.length}{" "}
-              {data.members.length === 1 ? "roommate" : "roommates"} · Your
-              household
+              {data.members.length === 1 ? t("roommate") : t("roommates")}
+              {" " + t("\xB7 Your household")}
             </small>
           </span>
           <ChevronRight size={16} />
         </button>
-        <div className="nav-label">YOUR SPACE</div>
+        <div className="nav-label">{t("YOUR SPACE")}</div>
         <nav>
           {nav.map(([key, Icon, label]) => (
             <button
@@ -393,29 +436,31 @@ function App() {
         <div className="sidebar-bottom">
           {user.is_admin && (
             <a className="button secondary admin-entry" href="/admin">
-              Admin panel
+              {t("Admin panel")}
             </a>
           )}
           <div className="sidebar-note">
             <Leaf size={22} />
             <p>
-              A happy home is
-              <br />a team effort.
+              {t("A happy home is")}
+              <br />
+              {t("a team effort.")}
             </p>
             <small>
-              A little less coordinating.
-              <br />A little more living.
+              {t("A little less coordinating.")}
+              <br />
+              {t("A little more living.")}
             </small>
           </div>
           <div className="profile">
             <Avatar name={user.name} />
             <span>
               <strong>{user.name}</strong>
-              <small>Roommate</small>
+              <small>{t("Roommate")}</small>
             </span>
             <button
               className="icon-button"
-              aria-label="Log out"
+              aria-label={t("Log out")}
               onClick={async () => {
                 try {
                   await api("/auth/logout", "POST");
@@ -434,7 +479,7 @@ function App() {
       {mobile && (
         <button
           className="scrim"
-          aria-label="Close menu"
+          aria-label={t("Close menu")}
           onClick={() => setMobile(false)}
         />
       )}
@@ -442,7 +487,7 @@ function App() {
         <header className="topbar">
           <button
             className="icon-button mobile-menu"
-            aria-label="Open menu"
+            aria-label={t("Open menu")}
             onClick={() => setMobile(!mobile)}
           >
             <Menu />
@@ -453,8 +498,8 @@ function App() {
             <strong>{nav.find((n) => n[0] === page)[2]}</strong>
           </span>
           <span className="topbar-right">
-            <span className="live-dot" /> All under one roof{" "}
-            <Avatar name={user.name} />
+            <span className="live-dot" />
+            {" " + t("All under one roof")} <Avatar name={user.name} />
           </span>
         </header>
         <main id="main-content">
@@ -462,19 +507,20 @@ function App() {
             <>
               <div className="page-heading">
                 <div>
-                  <div className="eyebrow">YOUR HOME, IN HARMONY</div>
+                  <div className="eyebrow">{t("YOUR HOME, IN HARMONY")}</div>
                   <h1>
-                    Hey, {user.name.split(" ")[0]}{" "}
-                    <span className="wave">☀</span>
+                    {t("Hey,") + " "}
+                    {user.name.split(" ")[0]} <span className="wave">☀</span>
                   </h1>
                   <p>
-                    Make a little room for a good day. Here’s what’s happening
-                    at home.
+                    {t(
+                      "Make a little room for a good day. Here\u2019s what\u2019s happening at home.",
+                    )}
                   </p>
                 </div>
                 <div className="date-chip">
                   <Clock size={16} />
-                  {new Date().toLocaleDateString("en-US", {
+                  {new Date().toLocaleDateString(locale(), {
                     weekday: "short",
                     month: "short",
                     day: "numeric",
@@ -484,32 +530,41 @@ function App() {
               <section className="hero">
                 <div>
                   <span className="hero-kicker">
-                    <Leaf size={16} /> A LITTLE LESS COORDINATING
+                    <Leaf size={16} />
+                    {" " + t("A LITTLE LESS COORDINATING")}
                   </span>
                   <h2>
-                    Shared space.
+                    {t("Shared space.")}
                     <br />
-                    Lighter days.
+                    {t("Lighter days.")}
                   </h2>
                   <p>
-                    Keep the chores clear and the costs fair.
+                    {t("Keep the chores clear and the costs fair.")}
                     <br />
-                    The rest is just living together.
+                    {t("The rest is just living together.")}
                   </p>
                   <div className="actions">
                     <button
                       className="button light"
-                      onClick={() => setModal({ type: "chore" })}
+                      onClick={() =>
+                        setModal({
+                          type: "chore",
+                        })
+                      }
                     >
                       <Plus size={17} />
-                      Add a chore
+                      {t("Add a chore")}
                     </button>
                     <button
                       className="button hero-outline"
-                      onClick={() => setModal({ type: "expense" })}
+                      onClick={() =>
+                        setModal({
+                          type: "expense",
+                        })
+                      }
                     >
                       <Plus size={17} />
-                      Record expense
+                      {t("Record expense")}
                     </button>
                   </div>
                 </div>
@@ -524,19 +579,24 @@ function App() {
                   }}
                 >
                   <span className="stat-top">
-                    My to-dos{" "}
+                    {t("My to-dos")}{" "}
                     <span className="stat-icon sage">
                       <ListChecks size={19} />
                     </span>
                   </span>
                   <strong>
                     {mine.length}
-                    <small> {mine.length === 1 ? "chore" : "chores"}</small>
+                    <small>
+                      {" "}
+                      {mine.length === 1 ? t("chore") : t("chores")}
+                    </small>
                   </strong>
                   <span className={overdue.length ? "warning" : "muted"}>
                     {overdue.length
-                      ? `${overdue.length} overdue · Let’s catch up`
-                      : "A little care goes a long way"}
+                      ? t("{0} overdue \xB7 Let\u2019s catch up", [
+                          overdue.length,
+                        ])
+                      : t("A little care goes a long way")}
                   </span>
                   <ArrowUpRight className="stat-arrow" size={17} />
                 </button>
@@ -545,7 +605,7 @@ function App() {
                   onClick={() => setPage("expenses")}
                 >
                   <span className="stat-top">
-                    My balance{" "}
+                    {t("My balance")}{" "}
                     <span className="stat-icon sand">
                       <Wallet size={19} />
                     </span>
@@ -553,10 +613,10 @@ function App() {
                   <strong>{money(Math.abs(balance))}</strong>
                   <span className={balance < 0 ? "warning" : "muted"}>
                     {balance < 0
-                      ? "You owe your household"
+                      ? t("You owe your household")
                       : balance > 0
-                        ? "Your household owes you"
-                        : "All settled up. Looking good!"}
+                        ? t("Your household owes you")
+                        : t("All settled up. Looking good!")}
                   </span>
                   <ArrowUpRight className="stat-arrow" size={17} />
                 </button>
@@ -568,16 +628,18 @@ function App() {
                   }}
                 >
                   <span className="stat-top">
-                    Team effort{" "}
+                    {t("Team effort")}{" "}
                     <span className="stat-icon lilac">
                       <CheckCheck size={19} />
                     </span>
                   </span>
                   <strong>
                     {done}
-                    <small> completed</small>
+                    <small>{" " + t("completed")}</small>
                   </strong>
-                  <span className="muted">Little things, done together</span>
+                  <span className="muted">
+                    {t("Little things, done together")}
+                  </span>
                   <ArrowUpRight className="stat-arrow" size={17} />
                 </button>
               </section>
@@ -586,10 +648,10 @@ function App() {
                   <div className="panel-heading">
                     <div>
                       <h2>
-                        On your list{" "}
+                        {t("On your list")}{" "}
                         <span className="count">{mine.length}</span>
                       </h2>
-                      <p>Your next small wins.</p>
+                      <p>{t("Your next small wins.")}</p>
                     </div>
                     <button
                       className="text-button"
@@ -598,7 +660,8 @@ function App() {
                         setFilter("mine");
                       }}
                     >
-                      View all <ArrowRight size={14} />
+                      {t("View all") + " "}
+                      <ArrowRight size={14} />
                     </button>
                   </div>
                   {mine.length ? (
@@ -606,28 +669,34 @@ function App() {
                       .slice(0, 4)
                       .map((c) => <ChoreRow key={c.id} chore={c} />)
                   ) : (
-                    <Empty title="A little breathing room">
-                      You have no open chores. Enjoy your space.
+                    <Empty title={t("A little breathing room")}>
+                      {t("You have no open chores. Enjoy your space.")}
                     </Empty>
                   )}
                   <button
                     className="panel-add"
-                    onClick={() => setModal({ type: "chore" })}
+                    onClick={() =>
+                      setModal({
+                        type: "chore",
+                      })
+                    }
                   >
-                    <Plus size={16} /> Add a chore
+                    <Plus size={16} />
+                    {" " + t("Add a chore")}
                   </button>
                 </section>
                 <section className="panel">
                   <div className="panel-heading">
                     <div>
-                      <h2>Recent expenses</h2>
-                      <p>The little things you share.</p>
+                      <h2>{t("Recent expenses")}</h2>
+                      <p>{t("The little things you share.")}</p>
                     </div>
                     <button
                       className="text-button"
                       onClick={() => setPage("expenses")}
                     >
-                      View all <ArrowRight size={14} />
+                      {t("View all") + " "}
+                      <ArrowRight size={14} />
                     </button>
                   </div>
                   {data.expenses.length ? (
@@ -635,22 +704,34 @@ function App() {
                       .slice(0, 3)
                       .map((e) => <ExpenseRow key={e.id} expense={e} />)
                   ) : (
-                    <Empty icon={Receipt} title="Start with a shared purchase">
-                      Soap, snacks, or trash bags — keep it all in one place.
+                    <Empty
+                      icon={Receipt}
+                      title={t("Start with a shared purchase")}
+                    >
+                      {t(
+                        "Soap, snacks, or trash bags \u2014 keep it all in one place.",
+                      )}
                     </Empty>
                   )}
                   <button
                     className="panel-add"
-                    onClick={() => setModal({ type: "expense" })}
+                    onClick={() =>
+                      setModal({
+                        type: "expense",
+                      })
+                    }
                   >
-                    <Plus size={16} /> Record an expense
+                    <Plus size={16} />
+                    {" " + t("Record an expense")}
                   </button>
                 </section>
               </div>
               <div className="home-footer">
                 <Heart size={15} />
                 <span>
-                  Good roommates don’t read minds. They stay on the same page.
+                  {t(
+                    "Good roommates don\u2019t read minds. They stay on the same page.",
+                  )}
                 </span>
               </div>
             </>
@@ -659,22 +740,27 @@ function App() {
             <>
               <div className="page-heading">
                 <div>
-                  <div className="eyebrow">A LITTLE CARE, SHARED</div>
-                  <h1>Chores</h1>
-                  <p>A clear plan for a home that feels good.</p>
+                  <div className="eyebrow">{t("A LITTLE CARE, SHARED")}</div>
+                  <h1>{t("Chores")}</h1>
+                  <p>{t("A clear plan for a home that feels good.")}</p>
                 </div>
                 <button
                   className="button primary"
-                  aria-label="Add a chore"
-                  onClick={() => setModal({ type: "chore" })}
+                  aria-label={t("Add a chore")}
+                  onClick={() =>
+                    setModal({
+                      type: "chore",
+                    })
+                  }
                 >
                   <Plus size={17} />
-                  Add a chore
+                  {t("Add a chore")}
                 </button>
               </div>
               <div className="summary-strip">
                 <span>
-                  <strong>{activeChores.length}</strong> open chores
+                  <strong>{activeChores.length}</strong>
+                  {" " + t("open chores")}
                 </span>
                 <span>
                   <strong>
@@ -684,19 +770,20 @@ function App() {
                       ).length
                     }
                   </strong>{" "}
-                  overdue
+                  {t("overdue")}
                 </span>
                 <span>
-                  <strong>{done}</strong> completed together
+                  <strong>{done}</strong>
+                  {" " + t("completed together")}
                 </span>
               </div>
               <section className="panel">
-                <div className="tabs" aria-label="Filter chores">
+                <div className="tabs" aria-label={t("Filter chores")}>
                   {[
-                    ["open", "To do"],
-                    ["mine", "Assigned to me"],
-                    ["done", "Completed"],
-                    ["all", "All chores"],
+                    ["open", t("To do")],
+                    ["mine", t("Assigned to me")],
+                    ["done", t("Completed")],
+                    ["all", t("All chores")],
                   ].map(([k, l]) => (
                     <button
                       key={k}
@@ -724,11 +811,13 @@ function App() {
                       icon={ListChecks}
                       title={
                         filter === "done"
-                          ? "Small wins will live here"
-                          : "Nothing on this list"
+                          ? t("Small wins will live here")
+                          : t("Nothing on this list")
                       }
                     >
-                      Assign a chore with a due date so everyone knows the plan.
+                      {t(
+                        "Assign a chore with a due date so everyone knows the plan.",
+                      )}
                     </Empty>
                   );
                 })()}
@@ -739,54 +828,69 @@ function App() {
             <>
               <div className="page-heading">
                 <div>
-                  <div className="eyebrow">KEEP THE COSTS FAIR</div>
-                  <h1>Shared expenses</h1>
-                  <p>Know who paid, what’s shared, and where you stand.</p>
+                  <div className="eyebrow">{t("KEEP THE COSTS FAIR")}</div>
+                  <h1>{t("Shared expenses")}</h1>
+                  <p>
+                    {t(
+                      "Know who paid, what\u2019s shared, and where you stand.",
+                    )}
+                  </p>
                 </div>
                 <button
                   className="button primary"
-                  aria-label="Record expense"
-                  onClick={() => setModal({ type: "expense" })}
+                  aria-label={t("Record expense")}
+                  onClick={() =>
+                    setModal({
+                      type: "expense",
+                    })
+                  }
                 >
                   <Plus size={17} />
-                  Record expense
+                  {t("Record expense")}
                 </button>
               </div>
               <div className="expense-layout">
                 <div>
                   <section className="panel balance-banner">
-                    <span>Your balance</span>
+                    <span>{t("Your balance")}</span>
                     <h2>{money(Math.abs(balance))}</h2>
                     <p>
                       {balance < 0
-                        ? "You owe your household."
+                        ? t("You owe your household.")
                         : balance > 0
-                          ? "Your household owes you."
-                          : "You’re all settled up."}
+                          ? t("Your household owes you.")
+                          : t("You\u2019re all settled up.")}
                     </p>
                     <button
                       className="button secondary"
                       disabled={data.members.length < 2}
-                      onClick={() => setModal({ type: "repayment" })}
+                      onClick={() =>
+                        setModal({
+                          type: "repayment",
+                        })
+                      }
                     >
-                      Record a repayment <ArrowUpRight size={16} />
+                      {t("Record a repayment") + " "}
+                      <ArrowUpRight size={16} />
                     </button>
-                    <small>For payments made outside DwellTogether.</small>
+                    <small>
+                      {t("For payments made outside DwellTogether.")}
+                    </small>
                   </section>
                   <section className="panel balance-list">
-                    <h2>Household balances</h2>
+                    <h2>{t("Household balances")}</h2>
                     {data.balances.map((b, i) => (
                       <div className="balance-row" key={b.id}>
                         <Avatar name={b.name} index={i} />
                         <span>
                           {b.name}
-                          {b.id === user.id ? " (you)" : ""}
+                          {b.id === user.id ? t(" (you)") : ""}
                           <small>
                             {b.balance < 0
-                              ? "Owes"
+                              ? t("Owes")
                               : b.balance > 0
-                                ? "Is owed"
-                                : "Settled up"}
+                                ? t("Is owed")
+                                : t("Settled up")}
                           </small>
                         </span>
                         <strong
@@ -797,7 +901,9 @@ function App() {
                       </div>
                     ))}
                     <p className="footnote">
-                      Balances include all expenses and recorded repayments.
+                      {t(
+                        "Balances include all expenses and recorded repayments.",
+                      )}
                     </p>
                   </section>
                 </div>
@@ -805,10 +911,11 @@ function App() {
                   <section className="panel">
                     <div className="panel-heading">
                       <div>
-                        <h2>Expense history</h2>
+                        <h2>{t("Expense history")}</h2>
                         <p>
-                          {money(totalExpenses)} shared across{" "}
-                          {data.expenses.length} expenses
+                          {money(totalExpenses)}
+                          {" " + t("shared across")} {data.expenses.length}
+                          {" " + t("expenses")}
                         </p>
                       </div>
                     </div>
@@ -819,49 +926,59 @@ function App() {
                     ) : (
                       <Empty
                         icon={Wallet}
-                        title="Your shared story starts here"
+                        title={t("Your shared story starts here")}
                       >
-                        Record your first purchase and preview everyone’s share
-                        before saving.
+                        {t(
+                          "Record your first purchase and preview everyone\u2019s share before saving.",
+                        )}
                       </Empty>
                     )}
                   </section>
                   <section className="panel repayments">
                     <div className="panel-heading">
                       <div>
-                        <h2>Settle up</h2>
-                        <p>Suggested payments to bring balances to zero.</p>
+                        <h2>{t("Settle up")}</h2>
+                        <p>
+                          {t("Suggested payments to bring balances to zero.")}
+                        </p>
                       </div>
                     </div>
                     {data.transfers.length ? (
-                      data.transfers.map((t, i) => (
+                      data.transfers.map((transfer, i) => (
                         <div className="transfer" key={i}>
                           <span>
-                            <strong>{name(t.from_id)}</strong>{" "}
+                            <strong>{name(transfer.from_id)}</strong>{" "}
                             <ArrowRight size={14} />{" "}
-                            <strong>{name(t.to_id)}</strong>
+                            <strong>{name(transfer.to_id)}</strong>
                           </span>
-                          <strong>{money(t.amount)}</strong>
-                          {[t.from_id, t.to_id].includes(user.id) && (
+                          <strong>{money(transfer.amount)}</strong>
+                          {[transfer.from_id, transfer.to_id].includes(
+                            user.id,
+                          ) && (
                             <button
                               className="text-button"
                               onClick={() =>
-                                setModal({ type: "repayment", item: t })
+                                setModal({
+                                  type: "repayment",
+                                  item: transfer,
+                                })
                               }
                             >
-                              Record
+                              {t("Record")}
                             </button>
                           )}
                         </div>
                       ))
                     ) : (
                       <p className="footnote pad">
-                        Everyone is settled up. Nice teamwork.
+                        {t("Everyone is settled up. Nice teamwork.")}
                       </p>
                     )}
                     {data.repayments.length > 0 && (
                       <>
-                        <h3 className="history-label">Recorded repayments</h3>
+                        <h3 className="history-label">
+                          {t("Recorded repayments")}
+                        </h3>
                         {data.repayments.map((r) => (
                           <div className="repayment-row" key={r.id}>
                             <span>
@@ -869,7 +986,8 @@ function App() {
                                 {name(r.from_id)} → {name(r.to_id)}
                               </strong>
                               <small>
-                                {timestamp(r.created_at)} · Recorded by{" "}
+                                {timestamp(r.created_at)}
+                                {" " + t("\xB7 Recorded by")}{" "}
                                 {name(r.created_by)}
                               </small>
                             </span>
@@ -877,7 +995,7 @@ function App() {
                             {r.created_by === user.id && (
                               <button
                                 className="icon-button"
-                                aria-label="Delete repayment"
+                                aria-label={t("Delete repayment")}
                                 onClick={() =>
                                   setModal({
                                     type: "delete",
@@ -902,15 +1020,15 @@ function App() {
             <>
               <div className="page-heading">
                 <div>
-                  <div className="eyebrow">YOUR PEOPLE, YOUR PLACE</div>
+                  <div className="eyebrow">{t("YOUR PEOPLE, YOUR PLACE")}</div>
                   <h1>{data.household.name}</h1>
-                  <p>Everyone has a part in making this place home.</p>
+                  <p>{t("Everyone has a part in making this place home.")}</p>
                 </div>
               </div>
               <div className="household-grid">
                 <section className="panel members-panel">
                   <h2>
-                    The roommates{" "}
+                    {t("The roommates")}{" "}
                     <span className="count">{data.members.length}</span>
                   </h2>
                   {data.members.map((m, i) => (
@@ -919,7 +1037,7 @@ function App() {
                       <span>
                         <strong>
                           {m.name}
-                          {m.id === user.id ? " (you)" : ""}
+                          {m.id === user.id ? t(" (you)") : ""}
                         </strong>
                         <small>
                           {
@@ -927,10 +1045,10 @@ function App() {
                               (c) => c.assignee_id === m.id && !c.completed_at,
                             ).length
                           }{" "}
-                          open chores
+                          {t("open chores")}
                         </small>
                       </span>
-                      <span className="badge green">Roommate</span>
+                      <span className="badge green">{t("Roommate")}</span>
                     </div>
                   ))}
                 </section>
@@ -938,16 +1056,17 @@ function App() {
                   <span className="stat-icon sage">
                     <Users size={23} />
                   </span>
-                  <h2>Make room for your roommates.</h2>
+                  <h2>{t("Make room for your roommates.")}</h2>
                   <p>
-                    Share this invitation code privately. Your roommates can
-                    enter it after signing up.
+                    {t(
+                      "Share this invitation code privately. Your roommates can enter it after signing up.",
+                    )}
                   </p>
                   <div className="invite-code">
                     <code>{data.household.invite_code}</code>
                     <button
                       className="icon-button"
-                      aria-label="Copy invitation code"
+                      aria-label={t("Copy invitation code")}
                       onClick={async () => {
                         try {
                           await navigator.clipboard.writeText(
@@ -963,36 +1082,40 @@ function App() {
                     </button>
                   </div>
                   <small>
-                    Anyone with this code can join and view your household’s
-                    chores and expenses.
+                    {t(
+                      "Anyone with this code can join and view your household\u2019s chores and expenses.",
+                    )}
                   </small>
                 </section>
               </div>
               <div className="panel how-it-works">
-                <h2>A simple way to live together</h2>
+                <h2>{t("A simple way to live together")}</h2>
                 <div>
                   <article>
                     <ListChecks />
-                    <h3>Make responsibilities visible</h3>
+                    <h3>{t("Make responsibilities visible")}</h3>
                     <p>
-                      Add an assignee and a due date. Keep the plan clear for
-                      everyone.
+                      {t(
+                        "Add an assignee and a due date. Keep the plan clear for everyone.",
+                      )}
                     </p>
                   </article>
                   <article>
                     <Wallet />
-                    <h3>Share the costs fairly</h3>
+                    <h3>{t("Share the costs fairly")}</h3>
                     <p>
-                      Split equally or set individual amounts. Review every
-                      share before saving.
+                      {t(
+                        "Split equally or set individual amounts. Review every share before saving.",
+                      )}
                     </p>
                   </article>
                   <article>
                     <Heart />
-                    <h3>Keep each other in the loop</h3>
+                    <h3>{t("Keep each other in the loop")}</h3>
                     <p>
-                      Mark chores complete and record repayments. A shared
-                      record means less asking.
+                      {t(
+                        "Mark chores complete and record repayments. A shared record means less asking.",
+                      )}
                     </p>
                   </article>
                 </div>
@@ -1002,8 +1125,8 @@ function App() {
         </main>
         <footer className="app-footer">
           <span>DwellTogether</span>
-          <span>Made for the place you share.</span>
-          <span>USD · No money moves through this app</span>
+          <span>{t("Made for the place you share.")}</span>
+          <span>{t("USD \xB7 No money moves through this app")}</span>
         </footer>
       </div>
       {modal && (
@@ -1011,15 +1134,15 @@ function App() {
           title={
             modal.type === "chore"
               ? modal.item
-                ? "Edit chore"
-                : "A little care for your home"
+                ? t("Edit chore")
+                : t("A little care for your home")
               : modal.type === "expense"
-                ? "Record a shared expense"
+                ? t("Record a shared expense")
                 : modal.type === "repayment"
-                  ? "Record a repayment"
+                  ? t("Record a repayment")
                   : modal.type === "delete"
-                    ? "Delete this record?"
-                    : "Expense details"
+                    ? t("Delete this record?")
+                    : t("Expense details")
           }
           onClose={() => !busy && setModal(null)}
         >
@@ -1038,7 +1161,7 @@ function App() {
       {toast && (
         <div className="toast" role="status">
           <Check size={18} />
-          <span>{toast.message}</span>
+          <span>{t(toast.message)}</span>
           {toast.undo && (
             <button
               onClick={() => {
@@ -1046,11 +1169,11 @@ function App() {
                 setToast(null);
               }}
             >
-              Undo
+              {t("Undo")}
             </button>
           )}
           <button
-            aria-label="Dismiss notification"
+            aria-label={t("Dismiss notification")}
             onClick={() => setToast(null)}
           >
             <X size={16} />
@@ -1088,7 +1211,8 @@ function HomeArt() {
       </div>
       <div className="art-rug" />
       <div className="art-note">
-        <Check size={14} /> Better, together.
+        <Check size={14} />
+        {" " + t("Better, together.")}
       </div>
     </div>
   );
@@ -1116,19 +1240,22 @@ function Auth({ onDone, initialError }) {
       <section className="auth-story">
         <Brand />
         <div className="auth-story-main">
-          <div className="eyebrow">LESS COORDINATING. MORE LIVING.</div>
+          <div className="eyebrow">{t("LESS COORDINATING. MORE LIVING.")}</div>
           <h1>
-            A shared home.
-            <br />A lighter everyday.
+            {t("A shared home.")}
+            <br />
+            {t("A lighter everyday.")}
           </h1>
           <p>
-            Chores, shared purchases, and the people you call roommates. All on
-            the same page.
+            {t(
+              "Chores, shared purchases, and the people you call roommates. All on the same page.",
+            )}
           </p>
           <HomeArt />
         </div>
         <span className="auth-tag">
-          <Leaf size={17} /> A little care goes a long way.
+          <Leaf size={17} />
+          {" " + t("A little care goes a long way.")}
         </span>
       </section>
       <section className="auth-form-wrap">
@@ -1136,14 +1263,18 @@ function Auth({ onDone, initialError }) {
           <Brand />
         </div>
         <div className="auth-form">
-          <span className="eyebrow">WELCOME TO DWELLTOGETHER</span>
+          <span className="eyebrow">{t("WELCOME TO DWELLTOGETHER")}</span>
           <h2>
-            {register ? "Make yourself at home." : "Good to have you home."}
+            {register
+              ? t("Make yourself at home.")
+              : t("Good to have you home.")}
           </h2>
           <p>
             {register
-              ? "Create your account. Find your people. Share the little things."
-              : "Log in to see what’s happening in your household."}
+              ? t(
+                  "Create your account. Find your people. Share the little things.",
+                )
+              : t("Log in to see what\u2019s happening in your household.")}
           </p>
           <div className="auth-tabs">
             <button
@@ -1153,7 +1284,7 @@ function Auth({ onDone, initialError }) {
                 setError("");
               }}
             >
-              Log in
+              {t("Log in")}
             </button>
             <button
               className={register ? "selected" : ""}
@@ -1162,22 +1293,22 @@ function Auth({ onDone, initialError }) {
                 setError("");
               }}
             >
-              Sign up
+              {t("Sign up")}
             </button>
           </div>
           <form onSubmit={submit}>
             {register && (
-              <Field label="Your name">
+              <Field label={t("Your name")}>
                 <input
                   name="name"
                   autoComplete="name"
                   maxLength={60}
-                  placeholder="Alex Chen"
+                  placeholder={t("Alex Chen")}
                   required
                 />
               </Field>
             )}
-            <Field label="Email address">
+            <Field label={t("Email address")}>
               <input
                 name="email"
                 type="email"
@@ -1188,11 +1319,11 @@ function Auth({ onDone, initialError }) {
               />
             </Field>
             <Field
-              label="Password"
+              label={t("Password")}
               hint={
                 register
-                  ? "At least 10 characters."
-                  : "Use the password you created for this account."
+                  ? t("At least 10 characters.")
+                  : t("Use the password you created for this account.")
               }
             >
               <input
@@ -1202,22 +1333,24 @@ function Auth({ onDone, initialError }) {
                 minLength={register ? 10 : undefined}
                 maxLength={72}
                 required
-                placeholder={register ? "Create a password" : "Your password"}
+                placeholder={
+                  register ? t("Create a password") : t("Your password")
+                }
               />
             </Field>
             {error && (
               <p className="form-error" role="alert">
-                {error}
+                {t(error)}
               </p>
             )}
             <Submit busy={busy}>
-              {register ? "Create account" : "Log in"}
+              {register ? t("Create account") : t("Log in")}
               <ArrowRight size={18} />
             </Submit>
           </form>
           <p className="auth-footnote">
             <House size={16} />
-            Built for roommates. Made for real life.
+            {t("Built for roommates. Made for real life.")}
           </p>
         </div>
       </section>
@@ -1249,7 +1382,7 @@ function Onboarding({ user, onDone, onLogout }) {
     <div className="onboarding">
       {user.is_admin && (
         <a className="button secondary admin-entry" href="/admin">
-          Admin panel
+          {t("Admin panel")}
         </a>
       )}
       <Brand />
@@ -1257,10 +1390,11 @@ function Onboarding({ user, onDone, onLogout }) {
         <span className="stat-icon sage">
           <House size={26} />
         </span>
-        <h1>Find your shared space.</h1>
+        <h1>{t("Find your shared space.")}</h1>
         <p>
-          Hi {user.name.split(" ")[0]}, start a household or join your
-          roommates.
+          {t("Hi") + " "}
+          {user.name.split(" ")[0]}
+          {t(", start a household or join your roommates.")}
         </p>
         <div className="auth-tabs">
           <button
@@ -1270,7 +1404,7 @@ function Onboarding({ user, onDone, onLogout }) {
               setError("");
             }}
           >
-            Create a household
+            {t("Create a household")}
           </button>
           <button
             className={mode === "join" ? "selected" : ""}
@@ -1279,53 +1413,55 @@ function Onboarding({ user, onDone, onLogout }) {
               setError("");
             }}
           >
-            Join a household
+            {t("Join a household")}
           </button>
         </div>
         <form onSubmit={submit} key={mode}>
           {mode === "create" ? (
             <Field
-              label="Household name"
-              hint="Something everyone recognizes. You’ll get a code to invite roommates."
+              label={t("Household name")}
+              hint={t(
+                "Something everyone recognizes. You\u2019ll get a code to invite roommates.",
+              )}
             >
               <input
                 name="name"
                 required
                 maxLength={60}
-                placeholder="e.g. SSR · Apartment 402"
+                placeholder={t("e.g. SSR \xB7 Apartment 402")}
               />
             </Field>
           ) : (
             <Field
-              label="Invitation code"
-              hint="Ask a roommate for the code on their Household page."
+              label={t("Invitation code")}
+              hint={t("Ask a roommate for the code on their Household page.")}
             >
               <input
                 name="code"
                 required
                 maxLength={30}
-                placeholder="Enter your invitation code"
+                placeholder={t("Enter your invitation code")}
                 autoCapitalize="characters"
               />
             </Field>
           )}
           {error && (
             <p className="form-error" role="alert">
-              {error}
+              {t(error)}
             </p>
           )}
           <Submit busy={busy}>
-            {mode === "create" ? "Create our home" : "Join our home"}
+            {mode === "create" ? t("Create our home") : t("Join our home")}
             <ArrowRight size={17} />
           </Submit>
         </form>
         <p className="footnote">
-          One household per account keeps things simple.
+          {t("One household per account keeps things simple.")}
         </p>
       </section>
       <button className="text-button" onClick={onLogout}>
         <LogOut size={16} />
-        Log out
+        {t("Log out")}
       </button>
     </div>
   );
@@ -1378,7 +1514,7 @@ function Modal({ title, onClose, children }) {
         <h2 id="modal-title">{title}</h2>
         <button
           className="icon-button"
-          aria-label="Close dialog"
+          aria-label={t("Close dialog")}
           onClick={onClose}
         >
           <X size={20} />
@@ -1390,7 +1526,8 @@ function Modal({ title, onClose, children }) {
 }
 function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
   const [error, setError] = useState("");
-  const name = (id) => data.members.find((m) => m.id === id)?.name || "Member";
+  const name = (id) =>
+    data.members.find((m) => m.id === id)?.name || t("Member");
   async function save(url, method, body, message) {
     setError("");
     try {
@@ -1402,23 +1539,23 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
   }
   const err = error && (
     <p className="form-error" role="alert">
-      {error}
+      {t(error)}
     </p>
   );
   if (modal.type === "delete")
     return (
       <div className="modal-body">
         <p>
-          This will remove the record permanently
+          {t("This will remove the record permanently")}
           {modal.resource !== "chores"
-            ? " and recalculate household balances"
+            ? t(" and recalculate household balances")
             : ""}
-          . This cannot be undone.
+          {t(". This cannot be undone.")}
         </p>
         {err}
         <div className="form-actions">
           <button className="button secondary" onClick={close}>
-            Keep record
+            {t("Keep record")}
           </button>
           <button
             className="button danger"
@@ -1432,7 +1569,7 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
               )
             }
           >
-            Delete record
+            {t("Delete record")}
           </button>
         </div>
       </div>
@@ -1448,23 +1585,28 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
           <h3>{e.title}</h3>
           <strong>{money(e.amount)}</strong>
           <p>
-            {name(e.payer_id)} paid · {timestamp(e.created_at)}
+            {name(e.payer_id)}
+            {" " + t("paid \xB7") + " "}
+            {timestamp(e.created_at)}
           </p>
         </div>
-        <h3>{e.split_mode === "equal" ? "Split equally" : "Custom split"}</h3>
+        <h3>
+          {e.split_mode === "equal" ? t("Split equally") : t("Custom split")}
+        </h3>
         {e.shares.map((s) => (
           <div className="preview-row" key={s.user_id}>
             <span>
               {name(s.user_id)}
-              {s.user_id === user.id ? " (you)" : ""}
+              {s.user_id === user.id ? t(" (you)") : ""}
             </span>
             <strong>{money(s.amount)}</strong>
           </div>
         ))}
         <p className="footnote">
-          Recorded by {name(e.created_by)}.{" "}
+          {t("Recorded by") + " "}
+          {name(e.created_by)}.{" "}
           {e.split_mode === "equal"
-            ? "Any extra cents go to the first selected members."
+            ? t("Any extra cents go to the first selected members.")
             : ""}
         </p>
         <div className="form-actions">
@@ -1472,15 +1614,19 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
             <button
               className="button danger-outline"
               onClick={() =>
-                setModal({ type: "delete", resource: "expenses", item: e })
+                setModal({
+                  type: "delete",
+                  resource: "expenses",
+                  item: e,
+                })
               }
             >
               <Trash2 size={16} />
-              Delete expense
+              {t("Delete expense")}
             </button>
           )}
           <button className="button secondary" onClick={close}>
-            Close
+            {t("Close")}
           </button>
         </div>
       </div>
@@ -1501,29 +1647,33 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
           );
         }}
       >
-        <p>Give it a name, a person, and a day. Everyone stays in the loop.</p>
-        <Field label="What needs doing?">
+        <p>
+          {t(
+            "Give it a name, a person, and a day. Everyone stays in the loop.",
+          )}
+        </p>
+        <Field label={t("What needs doing?")}>
           <input
             name="title"
             required
             maxLength={120}
             defaultValue={c?.title}
-            placeholder="e.g. Take out the recycling"
+            placeholder={t("e.g. Take out the recycling")}
             autoFocus
           />
         </Field>
         <div className="field-pair">
-          <Field label="Assigned to">
+          <Field label={t("Assigned to")}>
             <select name="assignee_id" defaultValue={c?.assignee_id || user.id}>
               {data.members.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name}
-                  {m.id === user.id ? " (you)" : ""}
+                  {m.id === user.id ? t(" (you)") : ""}
                 </option>
               ))}
             </select>
           </Field>
-          <Field label="Due date">
+          <Field label={t("Due date")}>
             <input
               name="due_date"
               type="date"
@@ -1534,13 +1684,13 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
             />
           </Field>
         </div>
-        <Field label="Notes (optional)">
+        <Field label={t("Notes (optional)")}>
           <textarea
             name="notes"
             maxLength={1000}
             rows={3}
             defaultValue={c?.notes}
-            placeholder="Anything your roommate should know?"
+            placeholder={t("Anything your roommate should know?")}
           />
         </Field>
         {err}
@@ -1549,18 +1699,22 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
             <button
               type="button"
               className="icon-button delete-icon"
-              aria-label="Delete chore"
+              aria-label={t("Delete chore")}
               onClick={() =>
-                setModal({ type: "delete", resource: "chores", item: c })
+                setModal({
+                  type: "delete",
+                  resource: "chores",
+                  item: c,
+                })
               }
             >
               <Trash2 size={18} />
             </button>
           )}
           <button type="button" className="button secondary" onClick={close}>
-            Cancel
+            {t("Cancel")}
           </button>
-          <Submit busy={busy}>{c ? "Save changes" : "Add chore"}</Submit>
+          <Submit busy={busy}>{c ? t("Save changes") : t("Add chore")}</Submit>
         </div>
       </form>
     );
@@ -1592,11 +1746,12 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
         }}
       >
         <div className="info-box">
-          Only record money that has already been paid outside the app. This
-          does not transfer money.
+          {t(
+            "Only record money that has already been paid outside the app. This does not transfer money.",
+          )}
         </div>
         <div className="field-pair">
-          <Field label="Who paid?">
+          <Field label={t("Who paid?")}>
             <select name="from_id" defaultValue={r?.from_id || user.id}>
               {data.members.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -1605,7 +1760,7 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
               ))}
             </select>
           </Field>
-          <Field label="Who received it?">
+          <Field label={t("Who received it?")}>
             <select
               name="to_id"
               defaultValue={
@@ -1620,7 +1775,7 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
             </select>
           </Field>
         </div>
-        <Field label="Amount (USD)">
+        <Field label={t("Amount (USD)")}>
           <input
             name="amount"
             type="number"
@@ -1633,14 +1788,14 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
           />
         </Field>
         <p className="footnote">
-          You must be the payer or the recipient to record a repayment.
+          {t("You must be the payer or the recipient to record a repayment.")}
         </p>
         {err}
         <div className="form-actions">
           <button type="button" className="button secondary" onClick={close}>
-            Cancel
+            {t("Cancel")}
           </button>
-          <Submit busy={busy}>Record repayment</Submit>
+          <Submit busy={busy}>{t("Record repayment")}</Submit>
         </div>
       </form>
     );
@@ -1684,22 +1839,22 @@ function ExpenseForm({ data, user, busy, save, error, close }) {
               amount: (s.amount / 100).toFixed(2),
             })),
           },
-          "Expense recorded. Everyone’s share is clear.",
+          "Expense recorded. Everyone\u2019s share is clear.",
         );
       }}
     >
-      <p>For the things that make your home work.</p>
-      <Field label="What was it for?">
+      <p>{t("For the things that make your home work.")}</p>
+      <Field label={t("What was it for?")}>
         <input
           name="title"
           required
           maxLength={120}
-          placeholder="e.g. Hand soap & trash bags"
+          placeholder={t("e.g. Hand soap & trash bags")}
           autoFocus
         />
       </Field>
       <div className="field-pair">
-        <Field label="Total amount (USD)">
+        <Field label={t("Total amount (USD)")}>
           <input
             type="number"
             min="0.01"
@@ -1711,33 +1866,33 @@ function ExpenseForm({ data, user, busy, save, error, close }) {
             placeholder="0.00"
           />
         </Field>
-        <Field label="Paid by">
+        <Field label={t("Paid by")}>
           <select name="payer_id" defaultValue={user.id}>
             {data.members.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.name}
-                {m.id === user.id ? " (you)" : ""}
+                {m.id === user.id ? t(" (you)") : ""}
               </option>
             ))}
           </select>
         </Field>
       </div>
       <fieldset>
-        <legend>How should we split it?</legend>
+        <legend>{t("How should we split it?")}</legend>
         <div className="auth-tabs">
           <button
             type="button"
             className={mode === "equal" ? "selected" : ""}
             onClick={() => setMode("equal")}
           >
-            Split equally
+            {t("Split equally")}
           </button>
           <button
             type="button"
             className={mode === "custom" ? "selected" : ""}
             onClick={() => setMode("custom")}
           >
-            Custom amounts
+            {t("Custom amounts")}
           </button>
         </div>
         {data.members.map((m, i) => (
@@ -1759,14 +1914,14 @@ function ExpenseForm({ data, user, busy, save, error, close }) {
               <Avatar name={m.name} index={i} />
               <span>
                 {m.name}
-                {m.id === user.id ? " (you)" : ""}
+                {m.id === user.id ? t(" (you)") : ""}
               </span>
             </label>
             {selected.includes(m.id) &&
               (mode === "custom" ? (
                 <input
                   className="share-input"
-                  aria-label={`${m.name}'s share in USD`}
+                  aria-label={t("{0}'s share in USD", [m.name])}
                   type="number"
                   min="0"
                   max="9999999.99"
@@ -1775,7 +1930,10 @@ function ExpenseForm({ data, user, busy, save, error, close }) {
                   placeholder="0.00"
                   value={custom[m.id] || ""}
                   onChange={(e) =>
-                    setCustom({ ...custom, [m.id]: e.target.value })
+                    setCustom({
+                      ...custom,
+                      [m.id]: e.target.value,
+                    })
                   }
                 />
               ) : (
@@ -1793,32 +1951,42 @@ function ExpenseForm({ data, user, busy, save, error, close }) {
       >
         <div>
           <CheckCheck size={19} />
-          <strong>Review before saving</strong>
+          <strong>{t("Review before saving")}</strong>
         </div>
         <p>
           {selected.length === 0
-            ? "Select at least one participant."
+            ? t("Select at least one participant.")
             : mode === "custom" && allocated !== totalCents
-              ? `${money(totalCents - allocated)} ${allocated > totalCents ? "over the total — reduce individual shares." : "left to allocate."}`
-              : `${money(totalCents)} shared by ${selected.length} ${selected.length === 1 ? "person" : "people"}.`}
+              ? `${money(totalCents - allocated)} ${allocated > totalCents ? t("over the total \u2014 reduce individual shares.") : t("left to allocate.")}`
+              : t("{0} shared by {1} {2}.", [
+                  money(totalCents),
+                  selected.length,
+                  selected.length === 1 ? t("person") : t("people"),
+                ])}
         </p>
         {mode === "equal" && (
           <small>
-            Any extra cents go to the first selected members. Each share is
-            shown above.
+            {t(
+              "Any extra cents go to the first selected members. Each share is shown above.",
+            )}
           </small>
         )}
       </div>
       {error}
       <div className="form-actions">
         <button type="button" className="button secondary" onClick={close}>
-          Cancel
+          {t("Cancel")}
         </button>
         <button className="button primary" disabled={busy || !valid}>
-          {busy ? "Saving…" : "Save expense"}
+          {busy ? t("Saving\u2026") : t("Save expense")}
         </button>
       </div>
     </form>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(
+  <>
+    <LanguageSwitch />
+    <App />
+  </>,
+);

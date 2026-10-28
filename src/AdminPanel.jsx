@@ -1,3 +1,4 @@
+import { t, locale, auditLabel } from "./i18n.jsx";
 import React, { useState, useEffect, useRef } from "react";
 import { Shield, ArrowLeft, Search, RefreshCw, X } from "lucide-react";
 export default function AdminPanel({ api, user }) {
@@ -43,7 +44,9 @@ export default function AdminPanel({ api, user }) {
     setError("");
     try {
       const body = action.rename
-        ? { name: new FormData(e.currentTarget).get("name") }
+        ? {
+            name: new FormData(e.currentTarget).get("name"),
+          }
         : action.body;
       await api(action.path, action.method || "PATCH", body);
       setNotice("Change saved. The action has been recorded in the audit log.");
@@ -55,28 +58,29 @@ export default function AdminPanel({ api, user }) {
       setBusy(false);
     }
   }
-  const date = (v) => new Date(v).toLocaleString();
+  const date = (v) => new Date(v).toLocaleString(locale());
   return (
     <div className="admin-shell">
       <header className="admin-header">
         <a className="text-button" href="/">
           <ArrowLeft size={18} />
-          Back to home
+          {t("Back to home")}
         </a>
         <span>
           <Shield size={18} />
-          DwellTogether · Administration
+          {t("DwellTogether \xB7 Administration")}
         </span>
         <span>{user.name}</span>
       </header>
       <main>
         <div className="page-heading">
           <div>
-            <div className="eyebrow">TAKE CARE OF THE COMMUNITY</div>
-            <h1>Admin panel</h1>
+            <div className="eyebrow">{t("TAKE CARE OF THE COMMUNITY")}</div>
+            <h1>{t("Admin panel")}</h1>
             <p>
-              Manage accounts and households, with a clear record of every
-              change.
+              {t(
+                "Manage accounts and households, with a clear record of every change.",
+              )}
             </p>
           </div>
           <button
@@ -85,18 +89,18 @@ export default function AdminPanel({ api, user }) {
             disabled={loading}
           >
             <RefreshCw size={16} />
-            Refresh
+            {t("Refresh")}
           </button>
         </div>
         {stats && (
           <section className="admin-stats">
             {[
-              ["users", "Users"],
-              ["households", "Households"],
-              ["administrators", "Active admins"],
-              ["disabled_users", "Disabled accounts"],
-              ["open_chores", "Open chores"],
-              ["expenses", "Expenses"],
+              ["users", t("Users")],
+              ["households", t("Households")],
+              ["administrators", t("Active admins")],
+              ["disabled_users", t("Disabled accounts")],
+              ["open_chores", t("Open chores")],
+              ["expenses", t("Expenses")],
             ].map(([key, label]) => (
               <div className="panel" key={key}>
                 <span>{label}</span>
@@ -107,20 +111,20 @@ export default function AdminPanel({ api, user }) {
         )}
         {notice && (
           <p className="info-box" role="status">
-            {notice}
+            {t(notice)}
           </p>
         )}
         {error && !action && (
           <p className="form-error" role="alert">
-            {error}
+            {t(error)}
           </p>
         )}
         <section className="panel">
-          <div className="tabs" aria-label="Admin sections">
+          <div className="tabs" aria-label={t("Admin sections")}>
             {[
-              ["users", "Users"],
-              ["households", "Households"],
-              ["audit", "Audit log"],
+              ["users", t("Users")],
+              ["households", t("Households")],
+              ["audit", t("Audit log")],
             ].map(([key, label]) => (
               <button
                 key={key}
@@ -151,28 +155,28 @@ export default function AdminPanel({ api, user }) {
             >
               <label>
                 <span className="sr-only">
-                  {tab === "users" ? "Search users" : "Search households"}
+                  {tab === "users" ? t("Search users") : t("Search households")}
                 </span>
                 <input
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                   placeholder={
                     tab === "users"
-                      ? "Search by name or email"
-                      : "Search by household name"
+                      ? t("Search by name or email")
+                      : t("Search by household name")
                   }
                   maxLength={100}
                 />
               </label>
               <button className="button secondary">
                 <Search size={16} />
-                Search
+                {t("Search")}
               </button>
             </form>
           )}
           {loading ? (
             <p className="admin-loading" role="status">
-              Loading records…
+              {t("Loading records\u2026")}
             </p>
           ) : (
             !error &&
@@ -181,9 +185,11 @@ export default function AdminPanel({ api, user }) {
                 <div className="admin-records">
                   {list.items.length === 0 ? (
                     <div className="empty">
-                      <h3>No records found</h3>
+                      <h3>{t("No records found")}</h3>
                       <p>
-                        Try a different search or return after new activity.
+                        {t(
+                          "Try a different search or return after new activity.",
+                        )}
                       </p>
                     </div>
                   ) : (
@@ -195,24 +201,28 @@ export default function AdminPanel({ api, user }) {
                               <h3>
                                 {item.name}{" "}
                                 {item.id === user.id && (
-                                  <span className="badge green">You</span>
+                                  <span className="badge green">
+                                    {t("You")}
+                                  </span>
                                 )}
                               </h3>
                               <p>{item.email}</p>
                               <small>
-                                {item.household_name || "No household"} · Joined{" "}
-                                {date(item.created_at)}
+                                {item.household_name || t("No household")}
+                                {" " + t("\xB7 Joined")} {date(item.created_at)}
                               </small>
                               <div className="admin-badges">
                                 <span className="badge neutral">
-                                  {item.is_admin ? "Administrator" : "Member"}
+                                  {item.is_admin
+                                    ? t("Administrator")
+                                    : t("Member")}
                                 </span>
                                 <span
                                   className={
                                     "badge " + (item.disabled ? "red" : "green")
                                   }
                                 >
-                                  {item.disabled ? "Disabled" : "Active"}
+                                  {item.disabled ? t("Disabled") : t("Active")}
                                 </span>
                               </div>
                             </div>
@@ -224,17 +234,19 @@ export default function AdminPanel({ api, user }) {
                                     onClick={() =>
                                       setAction({
                                         title: item.is_admin
-                                          ? "Remove administrator access?"
-                                          : "Grant administrator access?",
-                                        description: `${item.name} (${item.email}) ${item.is_admin ? "will lose access to all admin tools." : "will be able to manage all users and households."}`,
+                                          ? t("Remove administrator access?")
+                                          : t("Grant administrator access?"),
+                                        description: `${item.name} (${item.email}) ${item.is_admin ? t("will lose access to all admin tools.") : t("will be able to manage all users and households.")}`,
                                         path: "/admin/users/" + item.id,
-                                        body: { is_admin: !item.is_admin },
+                                        body: {
+                                          is_admin: !item.is_admin,
+                                        },
                                       })
                                     }
                                   >
                                     {item.is_admin
-                                      ? "Remove admin"
-                                      : "Make admin"}
+                                      ? t("Remove admin")
+                                      : t("Make admin")}
                                   </button>
                                   <button
                                     className={
@@ -246,17 +258,19 @@ export default function AdminPanel({ api, user }) {
                                     onClick={() =>
                                       setAction({
                                         title: item.disabled
-                                          ? "Restore this account?"
-                                          : "Disable this account?",
-                                        description: `${item.name} (${item.email}) ${item.disabled ? "will be able to log in again." : "will be signed out and unable to log in. Their household records will remain intact."}`,
+                                          ? t("Restore this account?")
+                                          : t("Disable this account?"),
+                                        description: `${item.name} (${item.email}) ${item.disabled ? t("will be able to log in again.") : t("will be signed out and unable to log in. Their household records will remain intact.")}`,
                                         path: "/admin/users/" + item.id,
-                                        body: { disabled: !item.disabled },
+                                        body: {
+                                          disabled: !item.disabled,
+                                        },
                                       })
                                     }
                                   >
                                     {item.disabled
-                                      ? "Enable account"
-                                      : "Disable account"}
+                                      ? t("Enable account")
+                                      : t("Disable account")}
                                   </button>
                                 </>
                               )}
@@ -267,56 +281,74 @@ export default function AdminPanel({ api, user }) {
                             <div>
                               <h3>{item.name}</h3>
                               <p>
-                                {item.members} members · {item.chores} chores ·{" "}
-                                {item.expenses} expenses
+                                {item.members}
+                                {" " + t("members \xB7") + " "}
+                                {item.chores}
+                                {" " + t("chores \xB7")} {item.expenses}
+                                {" " + t("expenses")}
                               </p>
-                              <small>Household #{item.id}</small>
+                              <small>
+                                {t("Household #")}
+                                {item.id}
+                              </small>
                             </div>
                             <div className="admin-actions">
                               <button
                                 className="button secondary"
                                 onClick={() =>
                                   setAction({
-                                    title: "Rename household",
-                                    description: `Update the name shown to everyone in ${item.name}.`,
+                                    title: t("Rename household"),
+                                    description: t(
+                                      "Update the name shown to everyone in {0}.",
+                                      [item.name],
+                                    ),
                                     rename: true,
                                     name: item.name,
                                     path: "/admin/households/" + item.id,
                                   })
                                 }
                               >
-                                Rename
+                                {t("Rename")}
                               </button>
                               <button
                                 className="button secondary"
                                 onClick={() =>
                                   setAction({
-                                    title: "Reset invitation code?",
-                                    description: `The old code for ${item.name} will stop working. Existing members stay in the household and can share the new code from their Household page.`,
+                                    title: t("Reset invitation code?"),
+                                    description: t(
+                                      "The old code for {0} will stop working. Existing members stay in the household and can share the new code from their Household page.",
+                                      [item.name],
+                                    ),
                                     path: `/admin/households/${item.id}/rotate-invite`,
                                     method: "POST",
                                   })
                                 }
                               >
-                                Reset invite code
+                                {t("Reset invite code")}
                               </button>
                             </div>
                           </>
                         ) : (
                           <div className="audit-record">
-                            <h3>
-                              {item.action
-                                .replaceAll(".", " · ")
-                                .replaceAll("_", " ")}
-                            </h3>
+                            <h3>{auditLabel(item.action)}</h3>
                             <p>
-                              {item.actor_name} · {item.target_type} #
-                              {item.target_id}
+                              {item.actor_name} ·{" "}
+                              {t(
+                                item.target_type === "user"
+                                  ? "User"
+                                  : "Household",
+                              )}{" "}
+                              #{item.target_id}
                             </p>
                             {Object.hasOwn(item.details, "before") && (
                               <p>
-                                {String(item.details.before)} →{" "}
-                                {String(item.details.after)}
+                                {typeof item.details.before === "boolean"
+                                  ? t(item.details.before ? "Yes" : "No")
+                                  : String(item.details.before)}{" "}
+                                →{" "}
+                                {typeof item.details.after === "boolean"
+                                  ? t(item.details.after ? "Yes" : "No")
+                                  : String(item.details.after)}
                               </p>
                             )}
                             <small>{date(item.created_at)}</small>
@@ -332,15 +364,18 @@ export default function AdminPanel({ api, user }) {
                     disabled={page === 1}
                     onClick={() => setPage((n) => n - 1)}
                   >
-                    Previous
+                    {t("Previous")}
                   </button>
-                  <span>Page {page}</span>
+                  <span>
+                    {t("Page") + " "}
+                    {page}
+                  </span>
                   <button
                     className="button secondary"
                     disabled={!list.hasMore}
                     onClick={() => setPage((n) => n + 1)}
                   >
-                    Next
+                    {t("Next")}
                   </button>
                 </div>
               </>
@@ -348,8 +383,9 @@ export default function AdminPanel({ api, user }) {
           )}
         </section>
         <p className="footnote">
-          Account changes take effect immediately. You cannot disable yourself
-          or remove your own administrator access.
+          {t(
+            "Account changes take effect immediately. You cannot disable yourself or remove your own administrator access.",
+          )}
         </p>
       </main>
       {action && (
@@ -392,7 +428,7 @@ function Confirm({ action, busy, error, submit, close }) {
         <button
           className="icon-button"
           onClick={close}
-          aria-label="Close dialog"
+          aria-label={t("Close dialog")}
           disabled={busy}
         >
           <X size={20} />
@@ -402,7 +438,7 @@ function Confirm({ action, busy, error, submit, close }) {
         <p>{action.description}</p>
         {action.rename && (
           <label className="field">
-            <span>Household name</span>
+            <span>{t("Household name")}</span>
             <input
               name="name"
               defaultValue={action.name}
@@ -413,7 +449,7 @@ function Confirm({ action, busy, error, submit, close }) {
         )}
         {error && (
           <p className="form-error" role="alert">
-            {error}
+            {t(error)}
           </p>
         )}
         <div className="form-actions">
@@ -423,10 +459,10 @@ function Confirm({ action, busy, error, submit, close }) {
             onClick={close}
             disabled={busy}
           >
-            Cancel
+            {t("Cancel")}
           </button>
           <button className="button primary" disabled={busy}>
-            {busy ? "Saving…" : "Confirm change"}
+            {busy ? t("Saving\u2026") : t("Confirm change")}
           </button>
         </div>
       </form>
