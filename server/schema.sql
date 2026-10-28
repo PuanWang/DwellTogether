@@ -7,3 +7,6 @@ CREATE TABLE IF NOT EXISTS repayments(id SERIAL PRIMARY KEY,household_id INTEGER
 CREATE INDEX IF NOT EXISTS chores_household ON chores(household_id);
 CREATE INDEX IF NOT EXISTS expenses_household ON expenses(household_id);
 CREATE INDEX IF NOT EXISTS repayments_household ON repayments(household_id);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS admin_audit(id SERIAL PRIMARY KEY,actor_id INTEGER NOT NULL REFERENCES users(id),action TEXT NOT NULL,target_type TEXT NOT NULL,target_id INTEGER NOT NULL,details JSONB NOT NULL DEFAULT '{}',created_at TIMESTAMPTZ NOT NULL DEFAULT now());

@@ -27,3 +27,17 @@ No household ID supplied by the caller is trusted; the session user's stored hou
 ## Database relationships
 
 `households → users` (membership); `households → chores / expenses / repayments`; `expenses → expense_shares`; user IDs identify the chore assignee, expense payer/participants, repayment parties, and creator. Session rows live in `session` (managed by connect-pg-simple). Foreign keys and transaction boundaries protect ledger integrity.
+
+## Administration
+
+Administrators use `/admin`. All `/api/admin/*` endpoints require a currently active administrator; role checks happen on the server, not just in the UI. Registration ignores role/status input. Administrators without a household can access the panel.
+
+- `GET /admin/overview`: counts of users, disabled accounts, active administrators, households, open chores, and expenses.
+- `GET /admin/users?q=&page=1`: name/email search; 25 records per page, with `hasMore`. Never returns password hashes or sessions.
+- `PATCH /admin/users/:id`: exactly one boolean field, `is_admin` or `disabled`. Self-modification is rejected. Disabling an account revokes stored sessions and blocks subsequent login. Household ledger data remains intact.
+- `GET /admin/households?q=&page=1`: household names and member/chore/expense counts. Does not return household invitation codes or ledger details.
+- `PATCH /admin/households/:id`: `{name}` renames a household.
+- `POST /admin/households/:id/rotate-invite`: replaces the invite code; members get the replacement through their Household view.
+- `GET /admin/audit?page=1`: most recent management operations, actors, targets, and before/after changes. Invitation secrets are excluded from audit entries.
+
+Writes and audit entries commit atomically. Permission/status changes are serialized and the acting admin is rechecked inside the transaction. Self-demotion and self-disable are rejected; an active administrator must remain.

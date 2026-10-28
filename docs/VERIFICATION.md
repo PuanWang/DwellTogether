@@ -28,3 +28,9 @@ Real peer heuristic evaluation and a subsequent documented revision, the team's 
 ## Boundaries
 
 No real money is transferred. One household per account, USD only, and no email verification/recovery are intentional scope boundaries. Local backups do not protect against complete server loss; an off-server backup destination has not been configured. Browser coverage uses Chromium; Safari/Firefox and assistive-technology user testing remain useful follow-up checks.
+
+## Administrator panel update — October 28, 2026
+
+Added a protected `/admin` panel and server-side role checks. Regression tests for the existing roommate workflow, keyboard/accessibility behavior, and all four Node API/money tests passed. The dedicated administrator browser test passed after correcting a tab-switch rendering issue. It verifies registration cannot forge administrator status, normal members cannot use administrative endpoints, self-demotion/disable are rejected, disabled sessions are revoked, restore and role changes work, household rename/invitation rotation succeed, and audit entries are present. Mobile overflow and automated accessibility checks passed for the admin audit view.
+
+Production was backed up before applying additive schema changes. The administrative page returns HTTP 200 and its API returns HTTP 401 without authentication. Initial administrator access is granted to the user-authorized registered account via the audited server CLI; no credentials are stored in source code.

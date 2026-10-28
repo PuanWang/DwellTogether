@@ -1,4 +1,5 @@
 import express from "express";
+import { adminRouter } from "./admin.js";
 import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
 import pg from "pg";
@@ -90,6 +91,7 @@ const safeUser = (u) => ({
   name: u.name,
   email: u.email,
   household_id: u.household_id,
+  is_admin: u.is_admin,
 });
 async function authenticate(req, res, next) {
   if (!req.session.userId) throw fail("Please log in to continue.", 401);
@@ -97,6 +99,8 @@ async function authenticate(req, res, next) {
     rows: [u],
   } = await pool.query("SELECT * FROM users WHERE id=$1", [req.session.userId]);
   if (!u) throw fail("Please log in to continue.", 401);
+  if (u.disabled)
+    throw fail("Your account is disabled. Contact your administrator.", 403);
   req.user = u;
   next();
 }
@@ -191,6 +195,8 @@ app.post("/api/auth/login", authLimit, async (req, res) => {
       "$2b$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalid",
   );
   if (!u || !valid) throw fail("Email or password is incorrect.", 401);
+  if (u.disabled)
+    throw fail("Your account is disabled. Contact your administrator.", 403);
   await login(req, u);
   res.json({ user: safeUser(u) });
 });
@@ -205,6 +211,7 @@ app.get("/api/auth/me", authenticate, (req, res) =>
   res.json({ user: safeUser(req.user) }),
 );
 app.use("/api", authenticate);
+app.use("/api/admin", adminRouter(pool));
 app.post("/api/households", async (req, res) => {
   const name = str(req.body.name, "Household name", 60);
   const result = await transaction(async (c) => {
@@ -456,13 +463,9 @@ app.get("/{*path}", (req, res) =>
 );
 app.use((err, req, res, next) => {
   if (!err.status) console.error(err);
-  res
-    .status(err.status || 500)
-    .json({
-      error: err.status
-        ? err.message
-        : "Something went wrong. Please try again.",
-    });
+  res.status(err.status || 500).json({
+    error: err.status ? err.message : "Something went wrong. Please try again.",
+  });
 });
 const server = app.listen(Number(process.env.PORT) || 3000, "127.0.0.1", () =>
   console.log(

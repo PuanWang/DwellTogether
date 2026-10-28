@@ -72,3 +72,17 @@ The server runs as the unprivileged `dwell` system user. Secrets are in root-rea
 - Restore to a NEW empty database: `sudo -u postgres pg_restore --no-owner --role=dwell --dbname=NEW_DATABASE /path/to/backup.dump`; point the app at it after verification. Do not overwrite the live database without a recovery plan.
 
 Course evaluation, peer feedback, video recording, and repository sharing still require the team's participation. See the submission checklist; the app alone is not all course deliverables.
+
+## Administrator panel
+
+Open `/admin` after signing in with an administrator account, or use **Admin panel** in the sidebar (also available during household onboarding). The panel includes searchable, paginated user and household lists, system counts, role changes, disable/enable, household rename, invitation reset, and a paginated audit log. Changes require an in-app confirmation. Disabling a user preserves their records but revokes their sessions. Ordinary users receive HTTP 403 from admin endpoints.
+
+To bootstrap a specifically authorized, already registered account from the server:
+
+```sh
+sudo node --env-file=/etc/dwelltogether.env server/promote-admin.js user@example.com
+```
+
+This does not create an account or password. The CLI grant is logged as `user.bootstrap_admin`. There is no default administrator password or registration-based automatic privilege grant. Refresh the page after a grant to reveal the entry.
+
+`tests/browser/admin.spec.js` uses only the dedicated `_test` database and covers unauthorized access, forged registration fields, self-protection, session revocation, restore, live role changes, household changes, audit records, mobile overflow, and automated accessibility.

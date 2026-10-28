@@ -26,6 +26,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import "./style.css";
+import AdminPanel from "./AdminPanel.jsx";
 const money = (n) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
     n / 100,
@@ -218,6 +219,20 @@ function App() {
       </div>
     );
   if (!user) return <Auth onDone={refresh} initialError={error} />;
+  if (window.location.pathname.replace(/\/$/, "") === "/admin") {
+    if (!user.is_admin)
+      return (
+        <div className="loading">
+          <Brand />
+          <h1>Administrator access required</h1>
+          <p>This account does not have access to the admin panel.</p>
+          <a className="button primary" href="/">
+            Back to home
+          </a>
+        </div>
+      );
+    return <AdminPanel api={api} user={user} />;
+  }
   if (!user.household_id)
     return (
       <Onboarding
@@ -376,6 +391,11 @@ function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
+          {user.is_admin && (
+            <a className="button secondary admin-entry" href="/admin">
+              Admin panel
+            </a>
+          )}
           <div className="sidebar-note">
             <Leaf size={22} />
             <p>
@@ -1227,6 +1247,11 @@ function Onboarding({ user, onDone, onLogout }) {
   }
   return (
     <div className="onboarding">
+      {user.is_admin && (
+        <a className="button secondary admin-entry" href="/admin">
+          Admin panel
+        </a>
+      )}
       <Brand />
       <section className="panel">
         <span className="stat-icon sage">
