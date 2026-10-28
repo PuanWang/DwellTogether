@@ -1,5 +1,6 @@
 import express from "express";
 import { adminRouter } from "./admin.js";
+import { normalizeEmail, checkRegistration } from "./registration.js";
 import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
 import pg from "pg";
@@ -98,7 +99,8 @@ async function authenticate(req, res, next) {
   const {
     rows: [u],
   } = await pool.query("SELECT * FROM users WHERE id=$1", [req.session.userId]);
-  if (!u) throw fail("Please log in to continue.", 401);
+  if (!u || (req.session.version ?? 0) !== u.session_version)
+    throw fail("Please log in to continue.", 401);
   if (u.disabled)
     throw fail("Your account is disabled. Contact your administrator.", 403);
   req.user = u;
@@ -136,6 +138,7 @@ async function login(req, user) {
     req.session.regenerate((e) => (e ? reject(e) : resolve())),
   );
   req.session.userId = user.id;
+  req.session.version = user.session_version;
   await new Promise((resolve, reject) =>
     req.session.save((e) => (e ? reject(e) : resolve())),
   );
@@ -151,9 +154,17 @@ app.get("/api/health", async (req, res) => {
   await pool.query("SELECT 1");
   res.json({ status: "ok" });
 });
+app.get("/api/auth/registration", async (req, res) => {
+  const {
+    rows: [settings],
+  } = await pool.query(
+    "SELECT registration_enabled,allowed_email_domains FROM site_settings WHERE id=1",
+  );
+  res.json(settings);
+});
 app.post("/api/auth/register", authLimit, async (req, res) => {
   const name = str(req.body.name, "Name", 60),
-    email = str(req.body.email, "Email", 254).toLowerCase();
+    email = normalizeEmail(req.body.email);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
     throw fail("Enter a valid email address.");
   const password = req.body.password;
@@ -165,14 +176,25 @@ app.post("/api/auth/register", authLimit, async (req, res) => {
     throw fail(
       "Use a password of at least 10 characters and at most 72 bytes.",
     );
+  const {
+    rows: [policy],
+  } = await pool.query("SELECT * FROM site_settings WHERE id=1");
+  checkRegistration(policy, email);
   const hash = await bcrypt.hash(password, 12);
   try {
-    const {
-      rows: [u],
-    } = await pool.query(
-      "INSERT INTO users(name,email,password_hash) VALUES($1,$2,$3) RETURNING *",
-      [name, email, hash],
-    );
+    const u = await transaction(async (c) => {
+      const {
+        rows: [settings],
+      } = await c.query("SELECT * FROM site_settings WHERE id=1 FOR SHARE");
+      checkRegistration(settings, email);
+      const {
+        rows: [created],
+      } = await c.query(
+        "INSERT INTO users(name,email,password_hash) VALUES($1,$2,$3) RETURNING *",
+        [name, email, hash],
+      );
+      return created;
+    });
     await login(req, u);
     res.status(201).json({ user: safeUser(u) });
   } catch (e) {
@@ -182,7 +204,7 @@ app.post("/api/auth/register", authLimit, async (req, res) => {
   }
 });
 app.post("/api/auth/login", authLimit, async (req, res) => {
-  const email = str(req.body.email, "Email", 254).toLowerCase();
+  const email = normalizeEmail(req.body.email);
   const password = req.body.password;
   if (typeof password !== "string" || Buffer.byteLength(password) > 72)
     throw fail("Email or password is incorrect.", 401);

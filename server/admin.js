@@ -1,5 +1,8 @@
 import { Router } from "express";
 import { randomBytes } from "node:crypto";
+import bcrypt from "bcryptjs";
+import { rateLimit } from "express-rate-limit";
+import { normalizeEmail, normalizeDomains } from "./registration.js";
 export function adminRouter(pool) {
   const router = Router();
   const fail = (message, status = 400) =>
@@ -9,6 +12,19 @@ export function adminRouter(pool) {
       throw fail("Administrator access is required.", 403);
     next();
   });
+  router.use(
+    rateLimit({
+      windowMs: 15 * 60_000,
+      limit: 60,
+      keyGenerator: (req) => String(req.user.id),
+      skip: (req) => req.method === "GET",
+      standardHeaders: "draft-8",
+      legacyHeaders: false,
+      message: {
+        error: "Too many management changes. Please try again in 15 minutes.",
+      },
+    }),
+  );
   const number = (v) => {
     const n = Number(v);
     if (!Number.isSafeInteger(n) || n < 1) throw fail("Invalid record.");
@@ -32,14 +48,14 @@ export function adminRouter(pool) {
       ]);
       if (!actor?.is_admin || actor.disabled)
         throw fail("Administrator access is required.", 403);
-      const result = await fn(c, number(req.params.id));
+      const result = await fn(c, number(req.params.id ?? 1));
       await c.query(
         "INSERT INTO admin_audit(actor_id,action,target_type,target_id,details) VALUES($1,$2,$3,$4,$5)",
         [
           req.user.id,
           action,
           type,
-          number(req.params.id),
+          number(req.params.id ?? 1),
           JSON.stringify(result.audit),
         ],
       );
@@ -74,7 +90,7 @@ export function adminRouter(pool) {
     res.json({ items: rows.slice(0, 25), hasMore: rows.length > 25, page });
   });
   router.patch("/users/:id", async (req, res) => {
-    const keys = Object.keys(req.body);
+    const keys = Object.keys(req.body || {});
     if (
       keys.length !== 1 ||
       !["disabled", "is_admin"].includes(keys[0]) ||
@@ -124,6 +140,11 @@ export function adminRouter(pool) {
             `UPDATE users SET ${field}=$1 WHERE id=$2 RETURNING id,name,email,is_admin,disabled`,
             [value, uid],
           );
+          if (field === "disabled" && value)
+            await c.query(
+              "UPDATE users SET session_version=session_version+1 WHERE id=$1",
+              [uid],
+            );
           if (field === "disabled" && value)
             await c.query("DELETE FROM session WHERE sess->>'userId'=$1", [
               String(uid),
@@ -185,13 +206,256 @@ export function adminRouter(pool) {
       ),
     );
   });
+  async function reauthenticate(c, req) {
+    const password = req.body?.current_password;
+    if (typeof password !== "string" || Buffer.byteLength(password) > 72)
+      throw fail("Enter your current administrator password.", 403);
+    const {
+      rows: [actor],
+    } = await c.query("SELECT password_hash FROM users WHERE id=$1", [
+      req.user.id,
+    ]);
+    if (!actor || !(await bcrypt.compare(password, actor.password_hash)))
+      throw fail("Your administrator password is incorrect.", 403);
+  }
+  async function targetUser(c, uid) {
+    const {
+      rows: [u],
+    } = await c.query(
+      "SELECT id,name,email,is_admin,disabled FROM users WHERE id=$1 FOR UPDATE",
+      [uid],
+    );
+    if (!u) throw fail("User not found.", 404);
+    return u;
+  }
+  const userPredicates = {
+    chores: "assignee_id=$1 OR created_by=$1 OR completed_by=$1",
+    expenses:
+      "payer_id=$1 OR created_by=$1 OR id IN (SELECT expense_id FROM expense_shares WHERE user_id=$1)",
+    repayments: "from_id=$1 OR to_id=$1 OR created_by=$1",
+  };
+  async function impact(c, type, target) {
+    const result = {};
+    for (const table of ["chores", "expenses", "repayments"]) {
+      const {
+        rows: [row],
+      } = await c.query(
+        `SELECT count(*)::int AS count FROM ${table} WHERE ${type === "user" ? userPredicates[table] : "household_id=$1"}`,
+        [target],
+      );
+      result[table] = row.count;
+    }
+    if (type === "household") {
+      const {
+        rows: [row],
+      } = await c.query(
+        "SELECT count(*)::int AS count FROM users WHERE household_id=$1",
+        [target],
+      );
+      result.members = row.count;
+    }
+    return result;
+  }
+  router.get("/settings", async (req, res) => {
+    const {
+      rows: [s],
+    } = await pool.query(
+      "SELECT registration_enabled,allowed_email_domains FROM site_settings WHERE id=1",
+    );
+    res.json(s);
+  });
+  router.patch("/settings", async (req, res) => {
+    if (typeof req.body?.registration_enabled !== "boolean")
+      throw fail("Choose whether registration is enabled.");
+    const domains = normalizeDomains(req.body.allowed_email_domains);
+    res.json(
+      await change(req, "settings.registration", "settings", async (c) => {
+        const {
+          rows: [old],
+        } = await c.query(
+          "SELECT registration_enabled,allowed_email_domains FROM site_settings WHERE id=1 FOR UPDATE",
+        );
+        const next = {
+          registration_enabled: req.body.registration_enabled,
+          allowed_email_domains: domains,
+        };
+        await c.query(
+          "UPDATE site_settings SET registration_enabled=$1,allowed_email_domains=$2 WHERE id=1",
+          [next.registration_enabled, domains],
+        );
+        return { value: next, audit: { before: old, after: next } };
+      }),
+    );
+  });
+  router.get("/users/:id/impact", async (req, res) => {
+    const uid = number(req.params.id);
+    const {
+      rows: [u],
+    } = await pool.query("SELECT id,name,email FROM users WHERE id=$1", [uid]);
+    if (!u) throw fail("User not found.", 404);
+    res.json({ target: u, counts: await impact(pool, "user", uid) });
+  });
+  router.patch("/users/:id/profile", async (req, res) => {
+    const name = text(req.body?.name, 60),
+      email = normalizeEmail(req.body?.email);
+    try {
+      res.json(
+        await change(req, "user.profile", "user", async (c, uid) => {
+          await reauthenticate(c, req);
+          const u = await targetUser(c, uid);
+          const emailChanged = u.email !== email;
+          await c.query(
+            "UPDATE users SET name=$1,email=$2,session_version=session_version+$3 WHERE id=$4",
+            [name, email, emailChanged ? 1 : 0, uid],
+          );
+          if (emailChanged)
+            await c.query("DELETE FROM session WHERE sess->>'userId'=$1", [
+              String(uid),
+            ]);
+          return {
+            value: { ok: true, sign_out: uid === req.user.id && emailChanged },
+            audit: {
+              name_changed: u.name !== name,
+              email_changed: emailChanged,
+            },
+          };
+        }),
+      );
+    } catch (e) {
+      if (e.code === "23505")
+        throw fail(
+          "An account already uses this email. Please choose another.",
+          409,
+        );
+      throw e;
+    }
+  });
+  router.post("/users/:id/password", async (req, res) => {
+    const password = req.body?.password;
+    if (
+      typeof password !== "string" ||
+      password.length < 10 ||
+      Buffer.byteLength(password) > 72
+    )
+      throw fail(
+        "Use a password of at least 10 characters and at most 72 bytes.",
+      );
+    const hash = await bcrypt.hash(password, 12);
+    res.json(
+      await change(req, "user.password_reset", "user", async (c, uid) => {
+        await reauthenticate(c, req);
+        await targetUser(c, uid);
+        await c.query(
+          "UPDATE users SET password_hash=$1,session_version=session_version+1 WHERE id=$2",
+          [hash, uid],
+        );
+        await c.query("DELETE FROM session WHERE sess->>'userId'=$1", [
+          String(uid),
+        ]);
+        return {
+          value: { ok: true, sign_out: uid === req.user.id },
+          audit: { sessions_revoked: true },
+        };
+      }),
+    );
+  });
+  router.post("/users/:id/revoke-sessions", async (req, res) => {
+    res.json(
+      await change(req, "user.revoke_sessions", "user", async (c, uid) => {
+        await reauthenticate(c, req);
+        await targetUser(c, uid);
+        await c.query(
+          "UPDATE users SET session_version=session_version+1 WHERE id=$1",
+          [uid],
+        );
+        await c.query("DELETE FROM session WHERE sess->>'userId'=$1", [
+          String(uid),
+        ]);
+        return {
+          value: { ok: true, sign_out: uid === req.user.id },
+          audit: { sessions_revoked: true },
+        };
+      }),
+    );
+  });
+  router.delete("/users/:id", async (req, res) => {
+    res.json(
+      await change(req, "user.delete", "user", async (c, uid) => {
+        await reauthenticate(c, req);
+        if (uid === req.user.id)
+          throw fail("You cannot delete your own administrator account.");
+        const u = await targetUser(c, uid);
+        if (req.body?.confirmation !== u.email)
+          throw fail("The confirmation text does not match.");
+        if (u.is_admin && !u.disabled) {
+          const {
+            rows: [row],
+          } = await c.query(
+            "SELECT count(*)::int AS count FROM users WHERE is_admin AND NOT disabled",
+          );
+          if (row.count <= 1)
+            throw fail("Keep at least one active administrator.", 409);
+        }
+        const counts = await impact(c, "user", uid);
+        for (const table of ["chores", "repayments", "expenses"])
+          await c.query(`DELETE FROM ${table} WHERE ${userPredicates[table]}`, [
+            uid,
+          ]);
+        await c.query("DELETE FROM session WHERE sess->>'userId'=$1", [
+          String(uid),
+        ]);
+        await c.query("DELETE FROM users WHERE id=$1", [uid]);
+        return {
+          value: { ok: true, counts },
+          audit: { deleted_records: counts },
+        };
+      }),
+    );
+  });
+  router.get("/households/:id/impact", async (req, res) => {
+    const hid = number(req.params.id);
+    const {
+      rows: [h],
+    } = await pool.query("SELECT id,name FROM households WHERE id=$1", [hid]);
+    if (!h) throw fail("Household not found.", 404);
+    res.json({ target: h, counts: await impact(pool, "household", hid) });
+  });
+  router.delete("/households/:id", async (req, res) => {
+    res.json(
+      await change(req, "household.dissolve", "household", async (c, hid) => {
+        await reauthenticate(c, req);
+        const {
+          rows: [h],
+        } = await c.query(
+          "SELECT id,name FROM households WHERE id=$1 FOR UPDATE",
+          [hid],
+        );
+        if (!h) throw fail("Household not found.", 404);
+        if (req.body?.confirmation !== h.name)
+          throw fail("The confirmation text does not match.");
+        const counts = await impact(c, "household", hid);
+        await c.query(
+          "UPDATE users SET household_id=NULL WHERE household_id=$1",
+          [hid],
+        );
+        for (const table of ["chores", "repayments", "expenses"])
+          await c.query(`DELETE FROM ${table} WHERE household_id=$1`, [hid]);
+        await c.query("DELETE FROM households WHERE id=$1", [hid]);
+        return {
+          value: { ok: true, counts },
+          audit: { deleted_records: counts },
+        };
+      }),
+    );
+  });
+
   router.get("/audit", async (req, res) => {
     const page = Math.max(
       1,
       Math.min(Number.parseInt(req.query.page) || 1, 100000),
     );
     const { rows } = await pool.query(
-      "SELECT a.*,u.name AS actor_name FROM admin_audit a JOIN users u ON u.id=a.actor_id ORDER BY a.id DESC LIMIT 26 OFFSET $1",
+      "SELECT a.*,u.name AS actor_name FROM admin_audit a LEFT JOIN users u ON u.id=a.actor_id ORDER BY a.id DESC LIMIT 26 OFFSET $1",
       [(page - 1) * 25],
     );
     res.json({ items: rows.slice(0, 25), hasMore: rows.length > 25, page });

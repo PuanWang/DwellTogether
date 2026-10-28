@@ -94,3 +94,13 @@ The interface supports English and Simplified Chinese. On a first visit, a prima
 Switching rerenders the UI without reloading or resetting form drafts. Document language/title, dates, monetary formatting, accessible labels, validation errors, and admin action labels follow the choice. Names, household names, chore/expense descriptions, and audit values entered by users are not translated. Currency remains USD. English is the source-message fallback; Chinese messages live in `src/zh.json`, with language selection and interpolation in `src/i18n.jsx`.
 
 `tests/browser/language.spec.js` covers automatic detection (including traditional-Chinese browser locales), manual overrides/persistence, unavailable browser storage, preserved drafts and user content, Chinese household/admin workflows, translated server errors, responsive layout, and accessibility.
+
+### Extended administration
+
+The **Registration settings** tab can pause signup or restrict it to listed email domains. Restrictions apply to new accounts only, use exact domain matching, and do not verify mailbox ownership. Existing users keep their ability to log in. Domain rules and the paused state are shown on the signup page. Settings are saved in PostgreSQL and survive service restarts.
+
+Admins can edit a user's display name and email, reset the login password, or sign out all devices. Credential changes and session revocation require the acting admin's current password. Passwords are hashed and never written to audit records. Changing the current admin's own email/password or revoking their sessions returns them to login.
+
+Admins can permanently delete an account or dissolve a household after reviewing record counts and entering the target email/household name and their own password. Account deletion removes all records involving that user, including entire shared expenses; other members' balances are recalculated. Unrelated records are retained. Household dissolution deletes the entire household ledger and chores but retains member accounts with no household. These operations cannot be undone in the UI. No production accounts or households are removed merely by deploying these features.
+
+The administrator audit log records registration settings, profile changes, password resets, sign-outs, deletions, and dissolutions. Deleted administrator identities become anonymous references rather than breaking the log. See `docs/API.md` for precise deletion semantics and request formats.

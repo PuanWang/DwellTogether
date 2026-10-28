@@ -116,9 +116,9 @@ function Field({ label, children, hint }) {
     </label>
   );
 }
-function Submit({ busy, children }) {
+function Submit({ busy, children, disabled = false }) {
   return (
-    <button className="button primary" disabled={busy}>
+    <button className="button primary" disabled={busy || disabled}>
       {busy ? (
         <>
           <LoaderCircle size={17} className="spin" />
@@ -155,6 +155,7 @@ function App() {
     const { user: u } = await api("/auth/me");
     setUser(u);
     if (u.household_id) setData(await api("/household"));
+    else setData(null);
   }
   useEffect(() => {
     refresh()
@@ -165,12 +166,16 @@ function App() {
     return () => clearTimeout(timer.current);
   }, []);
   useEffect(() => {
-    if (!user?.household_id) return;
+    if (!user) return;
     const reload = () => {
       if (!document.hidden)
-        api("/household")
-          .then(setData)
-          .catch(() => {});
+        refresh().catch((e) => {
+          if (e.status === 401 || e.status === 403) {
+            setUser(null);
+            setData(null);
+            setError(e.message);
+          }
+        });
     };
     const refreshInterval = setInterval(reload, 30000);
     window.addEventListener("focus", reload);
@@ -178,7 +183,7 @@ function App() {
       clearInterval(refreshInterval);
       window.removeEventListener("focus", reload);
     };
-  }, [user?.household_id]);
+  }, [user?.id, user?.household_id]);
   async function mutate(url, method, body, message) {
     setBusy(true);
     try {
@@ -1218,9 +1223,21 @@ function HomeArt() {
   );
 }
 function Auth({ onDone, initialError }) {
+  const [policy, setPolicy] = useState(null);
   const [register, setRegister] = useState(false),
     [error, setError] = useState(initialError),
     [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    api("/auth/registration")
+      .then((p) => {
+        if (active) setPolicy(p);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [register]);
   async function submit(e) {
     e.preventDefault();
     setBusy(true);
@@ -1296,6 +1313,17 @@ function Auth({ onDone, initialError }) {
               {t("Sign up")}
             </button>
           </div>
+          {register && policy && (
+            <div className="info-box" role="status">
+              {!policy.registration_enabled
+                ? t("New account registration is currently paused.")
+                : policy.allowed_email_domains.length
+                  ? t("Registration is limited to these email domains: {0}", [
+                      policy.allowed_email_domains.join(", "),
+                    ])
+                  : t("Registration is open to all email domains.")}
+            </div>
+          )}
           <form onSubmit={submit}>
             {register && (
               <Field label={t("Your name")}>
@@ -1343,7 +1371,10 @@ function Auth({ onDone, initialError }) {
                 {t(error)}
               </p>
             )}
-            <Submit busy={busy}>
+            <Submit
+              busy={busy}
+              disabled={register && policy?.registration_enabled === false}
+            >
               {register ? t("Create account") : t("Log in")}
               <ArrowRight size={18} />
             </Submit>

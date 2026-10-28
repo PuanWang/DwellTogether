@@ -2783,3 +2783,42 @@ html[lang="zh-CN"] .auth-story-main h1 {
     top: 44px;
   }
 }
+.admin-actions {
+  flex-wrap: wrap;
+  max-width: 440px;
+  justify-content: flex-end;
+}
+.admin-settings {
+  max-width: 720px;
+  padding: 25px;
+}
+.admin-settings > p {
+  margin: 12px 0 22px;
+}
+.admin-checkbox {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 24px 0;
+  font-weight: 600;
+}
+.admin-checkbox input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--green);
+}
+.admin-record .info-box {
+  margin: 12px 0;
+}
+.info-box ul {
+  margin: 10px 0 0;
+  padding-left: 20px;
+}
+@media (max-width: 760px) {
+  .admin-actions {
+    max-width: 100%;
+  }
+  .admin-settings {
+    padding: 18px;
+  }
+}

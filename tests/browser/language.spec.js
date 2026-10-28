@@ -12,13 +12,19 @@ test("browser language detection, manual override, persistence and blocked stora
     ["zh-TW", "zh-CN"],
     ["en-US", "en-US"],
   ]) {
-    const ctx = await browser.newContext({ locale });
+    const ctx = await browser.newContext({
+      extraHTTPHeaders: { "X-Forwarded-For": "192.0.2.124" },
+      locale,
+    });
     const page = await ctx.newPage();
     await page.goto("http://127.0.0.1:3001");
     await expect(page.locator("html")).toHaveAttribute("lang", expected);
     await ctx.close();
   }
-  const ctx = await browser.newContext({ locale: "zh-CN" });
+  const ctx = await browser.newContext({
+    extraHTTPHeaders: { "X-Forwarded-For": "192.0.2.124" },
+    locale: "zh-CN",
+  });
   const page = await ctx.newPage();
   await page.goto("http://127.0.0.1:3001");
   await page.getByLabel("邮箱地址").fill("draft@example.com");
@@ -37,7 +43,10 @@ test("browser language detection, manual override, persistence and blocked stora
   await page.reload();
   await expect(page.getByRole("heading", { name: "欢迎回家。" })).toBeVisible();
   await ctx.close();
-  const blocked = await browser.newContext({ locale: "zh-CN" });
+  const blocked = await browser.newContext({
+    extraHTTPHeaders: { "X-Forwarded-For": "192.0.2.124" },
+    locale: "zh-CN",
+  });
   await blocked.addInitScript(() => {
     Object.defineProperty(Storage.prototype, "getItem", {
       value() {
@@ -63,6 +72,7 @@ test("Chinese household and administrator workflows preserve user content", asyn
   browser,
 }) => {
   const ctx = await browser.newContext({
+    extraHTTPHeaders: { "X-Forwarded-For": "192.0.2.124" },
     locale: "zh-CN",
     viewport: { width: 1440, height: 1000 },
   });

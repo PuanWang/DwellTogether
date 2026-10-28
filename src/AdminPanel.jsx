@@ -1,4 +1,10 @@
 import { t, locale, auditLabel } from "./i18n.jsx";
+import {
+  RegistrationSettings,
+  AccountTools,
+  ImpactSummary,
+  auditValue,
+} from "./AdminTools.jsx";
 import React, { useState, useEffect, useRef } from "react";
 import { Shield, ArrowLeft, Search, RefreshCw, X } from "lucide-react";
 export default function AdminPanel({ api, user }) {
@@ -43,15 +49,51 @@ export default function AdminPanel({ api, user }) {
     setBusy(true);
     setError("");
     try {
-      const body = action.rename
-        ? {
-            name: new FormData(e.currentTarget).get("name"),
-          }
-        : action.body;
-      await api(action.path, action.method || "PATCH", body);
+      const fields = Object.fromEntries(new FormData(e.currentTarget));
+      if (action.password && fields.password !== fields.repeat_password)
+        throw new Error("The new passwords do not match.");
+      const body =
+        action.rename || action.profile || action.password || action.secure
+          ? fields
+          : action.body;
+      const result = await api(action.path, action.method || "PATCH", body);
+      if (result.sign_out) {
+        window.location.assign("/");
+        return;
+      }
       setNotice("Change saved. The action has been recorded in the audit log.");
       setAction(null);
       setRevision((n) => n + 1);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function openDelete(resource, item) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const preview = await api(`/admin/${resource}/${item.id}/impact`);
+      setAction({
+        title: t(
+          resource === "users"
+            ? "Permanently delete account?"
+            : "Dissolve household?",
+        ),
+        description: t(
+          resource === "users"
+            ? "This permanently removes the account and every chore, expense and repayment involving it, including shared expense records. Other members’ balances will be recalculated. This cannot be undone."
+            : "This permanently removes all household chores, expenses and repayments. Members keep their accounts and can create or join another household. This cannot be undone.",
+        ),
+        secure: true,
+        counts: preview.counts,
+        confirmation:
+          resource === "users" ? preview.target.email : preview.target.name,
+        path: `/admin/${resource}/${item.id}`,
+        method: "DELETE",
+      });
     } catch (e) {
       setError(e.message);
     } finally {
@@ -125,6 +167,7 @@ export default function AdminPanel({ api, user }) {
               ["users", t("Users")],
               ["households", t("Households")],
               ["audit", t("Audit log")],
+              ["settings", t("Registration settings")],
             ].map(([key, label]) => (
               <button
                 key={key}
@@ -144,7 +187,7 @@ export default function AdminPanel({ api, user }) {
               </button>
             ))}
           </div>
-          {tab !== "audit" && (
+          {["users", "households"].includes(tab) && (
             <form
               className="admin-search"
               onSubmit={(e) => {
@@ -180,7 +223,20 @@ export default function AdminPanel({ api, user }) {
             </p>
           ) : (
             !error &&
-            list && (
+            list &&
+            (tab === "settings" ? (
+              <RegistrationSettings
+                key={revision}
+                settings={list}
+                api={api}
+                onSaved={() => {
+                  setNotice(
+                    "Change saved. The action has been recorded in the audit log.",
+                  );
+                  setRevision((n) => n + 1);
+                }}
+              />
+            ) : (
               <>
                 <div className="admin-records">
                   {list.items.length === 0 ? (
@@ -227,6 +283,13 @@ export default function AdminPanel({ api, user }) {
                               </div>
                             </div>
                             <div className="admin-actions">
+                              <AccountTools
+                                item={item}
+                                setAction={setAction}
+                                openDelete={openDelete}
+                                self={item.id === user.id}
+                                busy={busy}
+                              />
                               {item.id !== user.id && (
                                 <>
                                   <button
@@ -326,30 +389,51 @@ export default function AdminPanel({ api, user }) {
                               >
                                 {t("Reset invite code")}
                               </button>
+                              <button
+                                className="button danger-outline"
+                                disabled={busy}
+                                onClick={() => openDelete("households", item)}
+                              >
+                                {t("Dissolve household")}
+                              </button>
                             </div>
                           </>
                         ) : (
                           <div className="audit-record">
                             <h3>{auditLabel(item.action)}</h3>
                             <p>
-                              {item.actor_name} ·{" "}
+                              {item.actor_id === null
+                                ? t("Deleted administrator")
+                                : item.actor_name}{" "}
+                              ·{" "}
                               {t(
                                 item.target_type === "user"
                                   ? "User"
-                                  : "Household",
+                                  : item.target_type === "settings"
+                                    ? "Registration settings"
+                                    : "Household",
                               )}{" "}
                               #{item.target_id}
                             </p>
                             {Object.hasOwn(item.details, "before") && (
                               <p>
-                                {typeof item.details.before === "boolean"
-                                  ? t(item.details.before ? "Yes" : "No")
-                                  : String(item.details.before)}{" "}
-                                →{" "}
-                                {typeof item.details.after === "boolean"
-                                  ? t(item.details.after ? "Yes" : "No")
-                                  : String(item.details.after)}
+                                {auditValue(item.details.before)} →{" "}
+                                {auditValue(item.details.after)}
                               </p>
+                            )}
+                            {item.details.deleted_records && (
+                              <ImpactSummary
+                                counts={item.details.deleted_records}
+                              />
+                            )}
+                            {item.details.sessions_revoked && (
+                              <p>{t("All sessions revoked.")}</p>
+                            )}
+                            {item.details.email_changed && (
+                              <p>{t("Login email changed.")}</p>
+                            )}
+                            {item.details.name_changed && (
+                              <p>{t("Display name changed.")}</p>
                             )}
                             <small>{date(item.created_at)}</small>
                           </div>
@@ -379,7 +463,7 @@ export default function AdminPanel({ api, user }) {
                   </button>
                 </div>
               </>
-            )
+            ))
           )}
         </section>
         <p className="footnote">
@@ -407,6 +491,7 @@ export default function AdminPanel({ api, user }) {
 }
 function Confirm({ action, busy, error, submit, close }) {
   const ref = useRef();
+  const [confirmation, setConfirmation] = useState("");
   useEffect(() => {
     const old = document.activeElement;
     ref.current.showModal();
@@ -447,6 +532,85 @@ function Confirm({ action, busy, error, submit, close }) {
             />
           </label>
         )}
+        {action.counts && <ImpactSummary counts={action.counts} />}
+        {action.profile && (
+          <>
+            <label className="field">
+              <span>{t("Display name")}</span>
+              <input
+                name="name"
+                defaultValue={action.item.name}
+                required
+                maxLength={60}
+              />
+            </label>
+            <label className="field">
+              <span>{t("Login email")}</span>
+              <input
+                name="email"
+                type="email"
+                defaultValue={action.item.email}
+                required
+                maxLength={254}
+              />
+              <small>
+                {t(
+                  "Changing the email signs out every session. Registration domain restrictions do not apply to administrator edits.",
+                )}
+              </small>
+            </label>
+          </>
+        )}
+        {action.password && (
+          <>
+            <label className="field">
+              <span>{t("New login password")}</span>
+              <input
+                name="password"
+                type="password"
+                autoComplete="new-password"
+                minLength={10}
+                maxLength={72}
+                required
+              />
+            </label>
+            <label className="field">
+              <span>{t("Repeat new password")}</span>
+              <input
+                name="repeat_password"
+                type="password"
+                autoComplete="new-password"
+                minLength={10}
+                maxLength={72}
+                required
+              />
+            </label>
+          </>
+        )}
+        {action.confirmation && (
+          <label className="field">
+            <span>{t("Type {0} to confirm", [action.confirmation])}</span>
+            <input
+              name="confirmation"
+              value={confirmation}
+              onChange={(e) => setConfirmation(e.target.value)}
+              autoComplete="off"
+              required
+            />
+          </label>
+        )}
+        {action.secure && (
+          <label className="field">
+            <span>{t("Your administrator password")}</span>
+            <input
+              name="current_password"
+              type="password"
+              autoComplete="current-password"
+              required
+              maxLength={72}
+            />
+          </label>
+        )}
         {error && (
           <p className="form-error" role="alert">
             {t(error)}
@@ -461,7 +625,15 @@ function Confirm({ action, busy, error, submit, close }) {
           >
             {t("Cancel")}
           </button>
-          <button className="button primary" disabled={busy}>
+          <button
+            className={
+              "button " + (action.method === "DELETE" ? "danger" : "primary")
+            }
+            disabled={
+              busy ||
+              (!!action.confirmation && confirmation !== action.confirmation)
+            }
+          >
             {busy ? t("Saving\u2026") : t("Confirm change")}
           </button>
         </div>

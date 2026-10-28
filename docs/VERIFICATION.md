@@ -38,3 +38,11 @@ Production was backed up before applying additive schema changes. The administra
 ## Chinese language support — October 28, 2026
 
 Added browser-language detection and a persistent manual English/Chinese switch across the app. Browser tests passed for `zh-CN`, `zh-TW`, English defaults, explicit language override, refresh/navigation persistence, blocked storage, and form draft preservation. The Chinese flow covers login errors, account/household creation, chores, custom expense splitting, administrator household rename, translated audit action labels, unchanged user-entered text, and phone layout/accessibility. Existing English household, administrator and accessibility tests also passed. Currency remains USD; browser-native validation controls may follow the browser/OS locale.
+
+## Extended administrator management — October 28, 2026
+
+All six browser tests passed, including the new management workflow and the prior English/Chinese, permissions, roommate and accessibility regressions. All five Node tests passed (API lifecycle/isolation, monetary invariants, and exact domain policy normalization/matching).
+
+The management test uses an isolated test database and synthetic accounts. It verifies signup pause in both the API and signup UI; exact domain allowlisting (rejecting suffix tricks and unlisted subdomains); unauthorized access denial; wrong admin-password rejection; profile/email uniqueness and login changes; password reset with old-password denial; session revocation; prevention of self-deletion and mismatched confirmations; hard deletion with affected shared expenses removed, unrelated expenses retained, shares removed and balances recalculated; deleted audit actors becoming anonymous; dissolution retaining member accounts without membership; audit records without plaintext passwords; and Chinese phone settings layout/accessibility.
+
+Tests use distinct simulated client IPs to avoid unrelated suites exhausting the shared production-configured request limits. Production rate limits are not disabled for testing. Production was backed up before schema migration; no production account or household was deleted and registration defaults remain open with no domain restriction.

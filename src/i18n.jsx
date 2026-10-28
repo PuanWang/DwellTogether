@@ -94,6 +94,12 @@ export function LanguageSwitch() {
 export function auditLabel(action) {
   const labels = {
     "user.disable": "Account disabled",
+    "settings.registration": "Registration settings changed",
+    "user.profile": "Account profile updated",
+    "user.password_reset": "Login password reset",
+    "user.revoke_sessions": "All sessions signed out",
+    "user.delete": "Account permanently deleted",
+    "household.dissolve": "Household dissolved",
     "user.enable": "Account enabled",
     "user.promote": "Administrator access granted",
     "user.demote": "Administrator access removed",
