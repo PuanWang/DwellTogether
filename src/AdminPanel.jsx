@@ -1,4 +1,4 @@
-import { t, locale, auditLabel } from "./i18n.jsx";
+import { t, locale, auditLabel, LanguageSwitch } from "./i18n.jsx";
 import {
   RegistrationSettings,
   AccountTools,
@@ -103,6 +103,7 @@ export default function AdminPanel({ api, user }) {
   const date = (v) => new Date(v).toLocaleString(locale());
   return (
     <div className="admin-shell">
+      <LanguageSwitch />
       <header className="admin-header">
         <a className="text-button" href="/">
           <ArrowLeft size={18} />

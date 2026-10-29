@@ -15,9 +15,9 @@ The initial implementation focused on membership, chores and shared costs. The o
 | Explicit completion with Undo and reopen | Reduces fear of accidental completion and keeps shared status correct. Completion timestamp and acting member are visible in completed chores. |
 | Split preview                            | Participants and their exact shares are visible before saving; custom totals must match. Rounding is explained.                                |
 | Repayment warning                        | Explains that the record represents a payment made elsewhere; the app never transfers money.                                                   |
-| Green/sage palette and home illustration | Keeps a cooperative, everyday tone. The illustration is CSS, avoiding external image dependencies.                                             |
+| Warm white, charcoal and terracotta | Gives daily household coordination a warm tone while reserving stronger contrast for actions, amounts and status. |
 | Short forms and empty states             | Introduce the next step without creating fake tasks or seeded production expenses.                                                             |
-| Responsive sidebar and cards             | Keeps the same workflows available on desktop and phone; narrow screens use a menu button.                                                     |
+| Responsive navigation | Desktop uses a sidebar; phones expose Today, Chores, Ledger, Chat and Our home in a persistent bottom bar. Notifications remain in the header. |
 | Household permission checks              | Prevents invitation outsiders from reading or altering another household's chores or ledger.                                                   |
 | Dollar amounts stored as cents           | Ensures splitting and repayments do not introduce floating-point discrepancies.                                                                |
 
@@ -69,4 +69,13 @@ Observe these additional tasks using independent test accounts:
 5. Report a chat message; an administrator identifies the author, hides it with a reason and resolves the report. Verify the original identity stays hidden in the member view.
 6. Leave with an unsettled balance; locate historical settlements and verify former household chat is inaccessible.
 
-New screens reuse the existing typography, buttons and sage palette. Financial confirmations intentionally require explicit action. Notification read status is separate from permanent financial/audit records. The product states the administrator exception to anonymity before posting. Automated tests cannot establish ease of use; peer observations, heuristic evaluation and course recordings still require actual participants.
+New screens share typography, buttons and the warm neutral palette. Financial confirmations intentionally require explicit action. Notification read status is separate from permanent financial/audit records. The product states the administrator exception to anonymity before posting. Automated tests cannot establish ease of use; peer observations, heuristic evaluation and course recordings still require actual participants.
+
+
+## Mobile-first interface refresh
+
+The home screen prioritizes outstanding financial confirmations and assigned chores. Incoming and outgoing direct debts are shown separately, so an equal total does not imply that everyone is settled. Confirming an expense or payment in the ledger refreshes the home data immediately. The ledger offers an explicit review filter, transaction cards, textual status indicators and expandable balance rules; no financial API or accounting rules changed.
+
+A shared visual layer in `src/design.css` applies warm white surfaces, charcoal text, terracotta actions, consistent spacing and larger type across member, authentication and administrator screens. `src/Dashboard.jsx` contains the home layout. On mobile, language and account controls live in Our home. Chat uses message bubbles and a viewport-sized workspace so the composer stays above navigation; readers who scroll up are not pulled down by polling.
+
+`tests/browser/design.spec.js` covers equal incoming/outgoing debts, pending expense/payment review, immediate home synchronization, Chinese/English navigation, visible mobile actions, chat sending, widths from 320 to 1440 pixels and automated accessibility scans of populated screens. It uses only the dedicated local test service and fictional accounts. Updated references are `redesigned-desktop.png`, `redesigned-mobile.png`, `redesigned-ledger.png` and `redesigned-chat.png`. These checks are implementation evidence, not a replacement for peer usability evaluation or a physical-device keyboard test.

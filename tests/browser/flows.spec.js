@@ -29,7 +29,7 @@ test("roommates complete the household, chore, expense and repayment flows on de
   await page.getByLabel("Household name").fill("SSR · Apartment 402");
   await page.getByRole("button", { name: "Create our home" }).click();
   await expect(page.getByRole("heading", { name: "Hey, Alex" })).toBeVisible();
-  await page.getByRole("button", { name: "Household", exact: true }).click();
+  await page.getByRole("button", { name: "Our home", exact: true }).click();
   await page
     .getByRole("button", { name: "Generate invitation", exact: true })
     .click();
@@ -52,7 +52,7 @@ test("roommates complete the household, chore, expense and repayment flows on de
     roommate.getByRole("heading", { name: "Hey, Sam" }),
   ).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Overview", exact: true }).click();
+  await page.getByRole("button", { name: "Today", exact: true }).click();
   await page
     .getByRole("button", { name: "Add a chore", exact: true })
     .first()
@@ -88,7 +88,7 @@ test("roommates complete the household, chore, expense and repayment flows on de
   await expect(page.getByText("$6.00", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Save expense" }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
-  await page.getByRole("button", { name: "Expenses", exact: true }).click();
+  await page.getByRole("button", { name: "Ledger", exact: true }).click();
   await expect(page.getByText("No confirmed debts.")).toBeVisible();
   await page.getByRole("button", { name: "Add expense", exact: true }).click();
   await page.getByLabel("What was it for?").fill("Paper towels");
@@ -103,8 +103,7 @@ test("roommates complete the household, chore, expense and repayment flows on de
   await page.getByRole("button", { name: "Save expense" }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
   await roommate.reload();
-  await roommate.getByRole("button", { name: "Open menu" }).click();
-  await roommate.getByRole("button", { name: "Expenses", exact: true }).click();
+  await roommate.getByRole("button", { name: "Ledger", exact: true }).click();
   for (let i = 0; i < 2; i++) {
     await roommate
       .getByRole("button", { name: "Accept", exact: true })
@@ -126,14 +125,13 @@ test("roommates complete the household, chore, expense and repayment flows on de
   await expect(page.getByText("No confirmed debts.")).toBeVisible();
   await page.goto("/");
   await page.reload();
-  await page.getByRole("button", { name: "Overview", exact: true }).click();
+  await page.getByRole("button", { name: "Today", exact: true }).click();
   await page.screenshot({
     path: "docs/desktop-overview.png",
     fullPage: true,
     animations: "disabled",
   });
-  await roommate.getByRole("button", { name: "Open menu" }).click();
-  await roommate.getByRole("button", { name: "Overview", exact: true }).click();
+  await roommate.getByRole("button", { name: "Today", exact: true }).click();
   await expect(roommate.locator(".sidebar")).not.toHaveClass(/visible/);
 
   await roommate.screenshot({

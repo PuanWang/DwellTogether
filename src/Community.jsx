@@ -1,4 +1,12 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import {
+  MessageCircle,
+  Send,
+  Receipt,
+  ArrowDownLeft,
+  ArrowUpRight,
+  CheckCheck,
+} from "lucide-react";
 import { t, locale, LanguageSwitch } from "./i18n.jsx";
 import "./community.css";
 export const cash = (n) =>
@@ -56,6 +64,7 @@ export function Action({
   children,
   label = "Confirm",
   danger = false,
+  primary = false,
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -84,7 +93,10 @@ export function Action({
       {children}
       <ErrorBox error={error} />
       <button
-        className={"button " + (danger ? "danger-outline" : "secondary")}
+        className={
+          "button " +
+          (danger ? "danger-outline" : primary ? "primary" : "secondary")
+        }
         disabled={busy}
       >
         {t(busy ? "Saving…" : label)}
@@ -94,16 +106,19 @@ export function Action({
 }
 export function Standalone({ title, children }) {
   return (
-    <div className="community-shell">
-      <div className="community-links">
-        <a href="/">{t("Back to home")}</a>
-        <a href="/settlements">{t("Settlements")}</a>
-        <a href="/notifications">{t("Notifications")}</a>
-        <a href="/account">{t("Account")}</a>
+    <>
+      <LanguageSwitch />
+      <div className="community-shell">
+        <div className="community-links">
+          <a href="/">{t("Back to home")}</a>
+          <a href="/settlements">{t("Settlements")}</a>
+          <a href="/notifications">{t("Notifications")}</a>
+          <a href="/account">{t("Account")}</a>
+        </div>
+        <h1>{t(title)}</h1>
+        {children}
       </div>
-      <h1>{t(title)}</h1>
-      {children}
-    </div>
+    </>
   );
 }
 export function PasswordChange({ api, forced = false }) {
@@ -220,7 +235,7 @@ export function Notifications({ api }) {
     10000,
   );
   return (
-    <section className="v2-panel">
+    <section className="v2-panel notifications-panel">
       <h2>
         {t("Notifications")} {data && `(${data.unread})`}
       </h2>
@@ -422,6 +437,8 @@ export function Chat({ api, user, chore }) {
     [body, setBody] = useState(""),
     [anon, setAnon] = useState(false),
     [busy, setBusy] = useState(false);
+  const feed = useRef(null);
+  const nearBottom = useRef(true);
   const query = new URLSearchParams();
   if (chore) query.set("chore_id", chore.id);
   if (before) query.set("before", before);
@@ -430,6 +447,10 @@ export function Chat({ api, user, chore }) {
     "/messages?" + query,
     5000,
   );
+  useEffect(() => {
+    if (!before && nearBottom.current && feed.current)
+      feed.current.scrollTop = feed.current.scrollHeight;
+  }, [data?.items?.at(-1)?.id, before]);
   useEffect(() => {
     try {
       if (!chore && !before && data?.items.length) {
@@ -447,11 +468,23 @@ export function Chat({ api, user, chore }) {
     } catch {}
   }, [data, chore, before, user.id, user.household_id]);
   return (
-    <section className="v2-panel">
-      <h2>
-        {chore ? t("Comments") + " · " + chore.title : t("Household chat")}
-      </h2>
-      <p>
+    <section
+      className={"v2-panel chat-panel " + (chore ? "comment-panel" : "")}
+    >
+      <div className="chat-heading">
+        <span className="chat-symbol">
+          <MessageCircle size={22} />
+        </span>
+        <div>
+          <h2>
+            {chore ? t("Comments") + " · " + chore.title : t("Household chat")}
+          </h2>
+          <p className="chat-subtitle">
+            {t("A little conversation makes a home.")}
+          </p>
+        </div>
+      </div>
+      <p className="chat-privacy">
         {t(
           "Text and HTTPS links only. Anonymous posts hide your identity from roommates, but administrators can see who posted them.",
         )}
@@ -462,9 +495,32 @@ export function Chat({ api, user, chore }) {
         reset={() => setBefore("")}
         next={() => setBefore(data.items[0].id)}
       />
-      <div className="chat-feed" aria-live="polite">
+      <div
+        className="chat-feed"
+        ref={feed}
+        role="log"
+        aria-label={t(chore ? "Comments" : "Household chat")}
+        aria-live="polite"
+        onScroll={() => {
+          const el = feed.current;
+          nearBottom.current =
+            el.scrollHeight - el.clientHeight - el.scrollTop < 80;
+        }}
+      >
+        {data && !data.items.length && (
+          <div className="calm-empty">
+            <MessageCircle size={28} />
+            <div>
+              <h3>{t("Make yourself heard.")}</h3>
+              <p>{t("Share a thought with your roommates.")}</p>
+            </div>
+          </div>
+        )}
         {data?.items.map((m) => (
-          <article className="v2-record" key={m.id}>
+          <article
+            className={"v2-record chat-message " + (m.mine ? "mine" : "")}
+            key={m.id}
+          >
             <div className="v2-actions">
               <strong>
                 {m.anonymous ? t("Anonymous") : m.author_name}
@@ -501,7 +557,7 @@ export function Chat({ api, user, chore }) {
       </div>
       {(!chore || chore.completed_at) && (
         <form
-          className="action-form"
+          className="action-form chat-composer"
           onSubmit={async (e) => {
             e.preventDefault();
             setBusy(true);
@@ -511,6 +567,7 @@ export function Chat({ api, user, chore }) {
                 anonymous: anon,
                 chore_id: chore?.id,
               });
+              nearBottom.current = true;
               setBody("");
               setBefore("");
               await reload();
@@ -522,29 +579,33 @@ export function Chat({ api, user, chore }) {
           }}
         >
           <label className="field">
-            <span>{t("Message")}</span>
+            <span className="sr-only">{t("Message")}</span>
             <textarea
               value={body}
               onChange={(e) => setBody(e.target.value)}
               required
-              rows={3}
+              rows={2}
+              placeholder={t("A message for your home…")}
             />
           </label>
-          <small>{[...body].length}/1000</small>
-          <label>
-            <input
-              type="checkbox"
-              checked={anon}
-              onChange={(e) => setAnon(e.target.checked)}
-            />{" "}
-            {t("Post anonymously")}
-          </label>
-          <button
-            className="button primary"
-            disabled={busy || [...body.trim()].length > 1000 || !body.trim()}
-          >
-            {t("Send")}
-          </button>
+          <div className="composer-actions">
+            <small>{[...body].length}/1000</small>
+            <label>
+              <input
+                type="checkbox"
+                checked={anon}
+                onChange={(e) => setAnon(e.target.checked)}
+              />{" "}
+              {t("Post anonymously")}
+            </label>
+            <button
+              className="button primary"
+              disabled={busy || [...body.trim()].length > 1000 || !body.trim()}
+            >
+              <Send size={17} />
+              {t("Send")}
+            </button>
+          </div>
         </form>
       )}
     </section>
@@ -637,13 +698,14 @@ function Decision({ api, url, after }) {
   const [reject, setReject] = useState(false);
   return (
     <div>
-      <div className="v2-actions">
+      <div className="v2-actions decision-actions">
         <Action
           api={api}
           url={url}
           body={{ accept: true }}
           after={after}
           label="Accept"
+          primary
         />
         <button className="button secondary" onClick={() => setReject(!reject)}>
           {t("Reject")}
@@ -664,13 +726,23 @@ function Decision({ api, url, after }) {
     </div>
   );
 }
-export function Ledger({ api, user, onAdd, admin = false, householdId }) {
+export function Ledger({
+  api,
+  user,
+  onAdd,
+  admin = false,
+  householdId,
+  initialView = "all",
+  afterChange,
+}) {
   const [hid, setHid] = useState(
       householdId ||
         new URLSearchParams(location.search).get("household_id") ||
         "",
     ),
-    [peer, setPeer] = useState("");
+    [peer, setPeer] = useState(""),
+    [view, setView] = useState(initialView);
+  useEffect(() => setView(initialView), [initialView]);
   const {
     data: d,
     error,
@@ -682,30 +754,53 @@ export function Ledger({ api, user, onAdd, admin = false, householdId }) {
       : "/ledger" + (hid ? "?household_id=" + hid : ""),
     admin ? 0 : 10000,
   );
+  async function sync() {
+    await reload();
+    await afterChange?.();
+  }
   const name = (id) => d?.members.find((m) => m.id === id)?.name || "#" + id;
+  const needsReview = (e) =>
+    !e.voided_at &&
+    e.shares.some((s) => s.user_id === user.id && s.status === "pending");
+  const pendingCount =
+    (d?.expenses.filter(needsReview).length || 0) +
+    (d?.repayments.filter((p) => p.to_id === user.id && p.status === "pending")
+      .length || 0);
   const showExpense = (e) =>
-    !peer ||
-    e.payer_id === Number(peer) ||
-    e.shares.some((s) => s.user_id === Number(peer));
+    (view !== "review" || needsReview(e)) &&
+    (!peer ||
+      e.payer_id === Number(peer) ||
+      e.shares.some((s) => s.user_id === Number(peer)));
   const showPayment = (p) =>
-    !peer || p.from_id === Number(peer) || p.to_id === Number(peer);
+    (view !== "review" || (p.to_id === user.id && p.status === "pending")) &&
+    (!peer || p.from_id === Number(peer) || p.to_id === Number(peer));
   return (
-    <section className="v2-panel">
-      <div className="v2-actions">
-        <h2>{t("Settlements")}</h2>
+    <section className="v2-panel ledger-panel">
+      <div className="page-heading ledger-heading">
+        <div>
+          <div className="eyebrow">{t("SHARED, FAIRLY")}</div>
+          <h2>{t("Settlements")}</h2>
+          <p>{t("Clear costs. Comfortable conversations.")}</p>
+        </div>
         {onAdd && (
           <button className="button primary" onClick={onAdd}>
             {t("Add expense")}
           </button>
         )}
       </div>
-      <p>
-        {t(
-          "Only accepted shares create debts. Only accepted payments reduce them. Rejected shares are never reassigned. No money moves through this app.",
-        )}
-      </p>
+      <details className="ledger-explainer">
+        <summary>{t("How balances work")}</summary>
+        <p>
+          {t(
+            "Only accepted shares create debts. Only accepted payments reduce them. Rejected shares are never reassigned. No money moves through this app.",
+          )}
+        </p>
+      </details>
       <ErrorBox error={error} />
-      {!admin && d?.groups.length > 0 && (
+      {!admin && !onAdd && d?.groups.length === 1 && (
+        <p className="ledger-household">{d.groups[0].name}</p>
+      )}
+      {!admin && d?.groups.length > 1 && (
         <label className="field">
           <span>{t("Household")}</span>
           <select
@@ -726,154 +821,267 @@ export function Ledger({ api, user, onAdd, admin = false, householdId }) {
       )}
       {d && (
         <>
-          <h3>{t("Confirmed balances")}</h3>
-          <div className="v2-actions">
-            {d.balances.map((b) => (
-              <button
-                className="button secondary"
-                key={b.id}
-                onClick={() => setPeer(b.id === user.id ? "" : String(b.id))}
-              >
-                {name(b.id)}: {b.balance < 0 ? t("Owes") : t("Is owed")}{" "}
-                {cash(Math.abs(b.balance))}
-              </button>
-            ))}
-          </div>
-          <label className="field">
-            <span>{t("View relationship with")}</span>
-            <select value={peer} onChange={(e) => setPeer(e.target.value)}>
-              <option value="">{t("All members")}</option>
-              {d.members
-                .filter((m) => m.id !== user.id)
-                .map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                    {!m.active ? " · " + t("Former member") : ""}
-                  </option>
-                ))}
-            </select>
-          </label>
-          {d.transfers.filter(showPayment).map((p) => {
-            const reserved = d.repayments
-                .filter(
-                  (x) =>
-                    x.from_id === p.from_id &&
-                    x.to_id === p.to_id &&
-                    x.status === "pending",
-                )
-                .reduce((n, x) => n + x.amount, 0),
-              available = Math.max(0, p.amount - reserved);
-            return (
-              <article className="v2-record" key={p.from_id + ":" + p.to_id}>
+          {!admin && (
+            <>
+              <div className="ledger-overview">
+                <div>
+                  <ArrowUpRight size={20} />
+                  <span>{t("You owe")}</span>
+                  <strong>
+                    {cash(
+                      d.transfers
+                        .filter((p) => p.from_id === user.id)
+                        .reduce((sum, p) => sum + p.amount, 0),
+                    )}
+                  </strong>
+                </div>
+                <div>
+                  <ArrowDownLeft size={20} />
+                  <span>{t("You are owed")}</span>
+                  <strong>
+                    {cash(
+                      d.transfers
+                        .filter((p) => p.to_id === user.id)
+                        .reduce((sum, p) => sum + p.amount, 0),
+                    )}
+                  </strong>
+                </div>
+                <div>
+                  <Receipt size={20} />
+                  <span>{t("Needs your review")}</span>
+                  <strong>{pendingCount}</strong>
+                </div>
+              </div>
+              <div className="ledger-tabs" aria-label={t("Filter ledger")}>
                 <button
-                  className="text-button"
-                  onClick={() =>
-                    setPeer(String(p.from_id === user.id ? p.to_id : p.from_id))
-                  }
+                  className={view === "all" ? "selected" : ""}
+                  aria-pressed={view === "all"}
+                  onClick={() => setView("all")}
                 >
-                  {name(p.from_id)} → {name(p.to_id)}: {cash(p.amount)}
+                  {t("All records")}
                 </button>
-                {!admin &&
-                  p.from_id === user.id &&
-                  available > 0 &&
-                  !d.members.find((m) => m.id === p.to_id)?.deleted && (
-                    <Action
-                      api={api}
-                      url="/repayments"
-                      key={available}
-                      body={{
-                        from_id: user.id,
-                        to_id: p.to_id,
-                        household_id: d.household_id,
-                      }}
-                      after={reload}
-                      label="Submit payment"
-                    >
-                      <p>
-                        {t(
-                          "Submit only after paying outside this app. The recipient must confirm receipt.",
-                        )}
-                      </p>
-                      <Input
-                        label="Amount (USD)"
-                        name="amount"
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        max={(available / 100).toFixed(2)}
-                        defaultValue={(available / 100).toFixed(2)}
-                        required
-                      />
-                    </Action>
-                  )}
-                {reserved > 0 && (
-                  <p>
-                    {t("Awaiting payment confirmation")}: {cash(reserved)}
-                  </p>
-                )}
-              </article>
-            );
-          })}
-          {!d.transfers.filter(showPayment).length && (
-            <p>{t("No confirmed debts.")}</p>
+                <button
+                  className={view === "review" ? "selected" : ""}
+                  aria-pressed={view === "review"}
+                  onClick={() => {
+                    setView("review");
+                    setPeer("");
+                  }}
+                >
+                  {t("Needs your review")}
+                  <span className="count">{pendingCount}</span>
+                </button>
+              </div>
+            </>
           )}
-          <h3>{t("Expense requests")}</h3>
-          {d.expenses.filter(showExpense).map((e) => (
-            <article className="v2-record" key={e.id}>
-              <h4>
-                #{e.id} {e.title} · {cash(e.amount)}
-              </h4>
-              <p>
-                {t("Paid by")}: {name(e.payer_id)} · {when(e.created_at)}
-              </p>
-              {e.voided_at && (
-                <p>
-                  {t("Voided")}: {e.void_reason}
+          {view === "all" && (
+            <>
+              <h3>{t("Confirmed balances")}</h3>
+              <div className="v2-actions member-balances">
+                {d.balances.map((b) => (
+                  <button
+                    className="button secondary"
+                    key={b.id}
+                    onClick={() =>
+                      setPeer(b.id === user.id ? "" : String(b.id))
+                    }
+                  >
+                    <span>{name(b.id)}</span>
+                    <small>{b.balance < 0 ? t("Owes") : t("Is owed")}</small>
+                    <strong>{cash(Math.abs(b.balance))}</strong>
+                  </button>
+                ))}
+              </div>
+              <label className="field">
+                <span>{t("View relationship with")}</span>
+                <select value={peer} onChange={(e) => setPeer(e.target.value)}>
+                  <option value="">{t("All members")}</option>
+                  {d.members
+                    .filter((m) => m.id !== user.id)
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                        {!m.active ? " · " + t("Former member") : ""}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              {d.transfers.filter(showPayment).map((p) => {
+                const reserved = d.repayments
+                    .filter(
+                      (x) =>
+                        x.from_id === p.from_id &&
+                        x.to_id === p.to_id &&
+                        x.status === "pending",
+                    )
+                    .reduce((n, x) => n + x.amount, 0),
+                  available = Math.max(0, p.amount - reserved);
+                return (
+                  <article
+                    className="v2-record transfer-record"
+                    key={p.from_id + ":" + p.to_id}
+                  >
+                    <button
+                      className="text-button"
+                      onClick={() =>
+                        setPeer(
+                          String(p.from_id === user.id ? p.to_id : p.from_id),
+                        )
+                      }
+                    >
+                      {name(p.from_id)} → {name(p.to_id)}: {cash(p.amount)}
+                    </button>
+                    {!admin &&
+                      p.from_id === user.id &&
+                      available > 0 &&
+                      !d.members.find((m) => m.id === p.to_id)?.deleted && (
+                        <Action
+                          api={api}
+                          url="/repayments"
+                          key={available}
+                          body={{
+                            from_id: user.id,
+                            to_id: p.to_id,
+                            household_id: d.household_id,
+                          }}
+                          after={sync}
+                          label="Submit payment"
+                        >
+                          <p>
+                            {t(
+                              "Submit only after paying outside this app. The recipient must confirm receipt.",
+                            )}
+                          </p>
+                          <Input
+                            label="Amount (USD)"
+                            name="amount"
+                            type="number"
+                            min="0.01"
+                            step="0.01"
+                            max={(available / 100).toFixed(2)}
+                            defaultValue={(available / 100).toFixed(2)}
+                            required
+                          />
+                        </Action>
+                      )}
+                    {reserved > 0 && (
+                      <p>
+                        {t("Awaiting payment confirmation")}: {cash(reserved)}
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
+              {!d.transfers.filter(showPayment).length && (
+                <p className="settled-note">
+                  <CheckCheck size={18} />
+                  {t("No confirmed debts.")}
                 </p>
               )}
-              {e.shares.map((s) => (
-                <div className="ledger-share" key={s.user_id}>
-                  <p>
-                    {name(s.user_id)} · {cash(s.amount)} ·{" "}
-                    <strong>{t(s.status)}</strong>
-                    {s.reason && " · " + s.reason}
-                  </p>
-                  {!admin &&
-                    !e.voided_at &&
-                    s.user_id === user.id &&
-                    s.status === "pending" && (
-                      <Decision
-                        api={api}
-                        url={"/expenses/" + e.id + "/decision"}
-                        after={reload}
-                      />
-                    )}
+            </>
+          )}
+          {view === "review" && pendingCount === 0 && (
+            <div className="calm-empty">
+              <CheckCheck size={26} />
+              <div>
+                <h3>{t("All caught up.")}</h3>
+                <p>{t("Nothing is waiting for your confirmation.")}</p>
+              </div>
+            </div>
+          )}
+          <h3>{t("Expense requests")}</h3>
+          {d.expenses
+            .filter(showExpense)
+            .sort((a, b) => Number(needsReview(b)) - Number(needsReview(a)))
+            .map((e) => (
+              <article
+                className={
+                  "v2-record expense-request " +
+                  (needsReview(e) ? "needs-review" : "")
+                }
+                key={e.id}
+              >
+                <div className="record-heading">
+                  <span className="expense-icon">
+                    <Receipt size={20} />
+                  </span>
+                  <div>
+                    <h4>{e.title}</h4>
+                    <small>
+                      #{e.id} · {when(e.created_at)}
+                    </small>
+                  </div>
+                  <strong className="record-amount">{cash(e.amount)}</strong>
                 </div>
-              ))}
-              {!admin &&
-                !e.voided_at &&
-                e.payer_id === user.id &&
-                e.shares.some((s) => s.status === "pending") && (
-                  <Action
-                    api={api}
-                    url={"/expenses/" + e.id + "/withdraw"}
-                    after={reload}
-                    label="Withdraw pending shares"
-                  />
+                <p className="record-meta">
+                  {t("Paid by")}: {name(e.payer_id)}
+                </p>
+                {e.voided_at && (
+                  <p>
+                    {t("Voided")}: {e.void_reason}
+                  </p>
                 )}
-              {admin && !e.voided_at && (
-                <VoidForm api={api} type="expenses" id={e.id} after={reload} />
-              )}
-            </article>
-          ))}
+                {e.shares.map((s) => (
+                  <div className="ledger-share" key={s.user_id}>
+                    <p>
+                      {name(s.user_id)} · {cash(s.amount)} ·{" "}
+                      <strong className={"status-pill status-" + s.status}>
+                        {t(s.status)}
+                      </strong>
+                      {s.reason && " · " + s.reason}
+                    </p>
+                    {!admin &&
+                      !e.voided_at &&
+                      s.user_id === user.id &&
+                      s.status === "pending" && (
+                        <Decision
+                          api={api}
+                          url={"/expenses/" + e.id + "/decision"}
+                          after={sync}
+                        />
+                      )}
+                  </div>
+                ))}
+                {!admin &&
+                  !e.voided_at &&
+                  e.payer_id === user.id &&
+                  e.shares.some((s) => s.status === "pending") && (
+                    <Action
+                      api={api}
+                      url={"/expenses/" + e.id + "/withdraw"}
+                      after={sync}
+                      label="Withdraw pending shares"
+                    />
+                  )}
+                {admin && !e.voided_at && (
+                  <VoidForm api={api} type="expenses" id={e.id} after={sync} />
+                )}
+              </article>
+            ))}
+          {!d.expenses.filter(showExpense).length && (
+            <p className="ledger-empty">{t("No expenses to show.")}</p>
+          )}
           <h3>{t("Payment records")}</h3>
           {d.repayments.filter(showPayment).map((p) => (
-            <article className="v2-record" key={p.id}>
-              <h4>
-                #{p.id} {name(p.from_id)} → {name(p.to_id)} · {cash(p.amount)}
-              </h4>
+            <article className="v2-record payment-record" key={p.id}>
+              <div className="record-heading">
+                <span className="expense-icon">
+                  <ArrowUpRight size={20} />
+                </span>
+                <div>
+                  <h4>
+                    {name(p.from_id)} → {name(p.to_id)}
+                  </h4>
+                  <small>
+                    #{p.id} · {when(p.created_at)}
+                  </small>
+                </div>
+                <strong className="record-amount">{cash(p.amount)}</strong>
+              </div>
               <p>
-                {t(p.status)} · {when(p.created_at)}
+                <span className={"status-pill status-" + p.status}>
+                  {t(p.status)}
+                </span>
               </p>
               {p.reason && (
                 <p>
@@ -884,19 +1092,17 @@ export function Ledger({ api, user, onAdd, admin = false, householdId }) {
                 <Decision
                   api={api}
                   url={"/repayments/" + p.id + "/decision"}
-                  after={reload}
+                  after={sync}
                 />
               )}
               {admin && p.status !== "void" && (
-                <VoidForm
-                  api={api}
-                  type="repayments"
-                  id={p.id}
-                  after={reload}
-                />
+                <VoidForm api={api} type="repayments" id={p.id} after={sync} />
               )}
             </article>
           ))}
+          {!d.repayments.filter(showPayment).length && (
+            <p className="ledger-empty">{t("No payments to show.")}</p>
+          )}
           <details>
             <summary>{t("Permanent financial history")}</summary>
             <p>

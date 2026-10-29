@@ -123,7 +123,7 @@ test("Chinese household and administrator workflows preserve user content", asyn
     await page.getByLabel("中文测试的分摊金额（美元）").fill("10.01");
     await page.getByRole("button", { name: "保存费用" }).click();
     await expect(page.getByRole("dialog")).not.toBeVisible();
-    await page.getByRole("button", { name: "费用", exact: true }).click();
+    await page.getByRole("button", { name: "账本", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "结算", exact: true }),
     ).toBeVisible();

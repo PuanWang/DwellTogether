@@ -2,27 +2,23 @@ import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   House,
-  LayoutDashboard,
   ListChecks,
   Wallet,
   Users,
-  ArrowUpRight,
   ArrowRight,
   Plus,
   Check,
   X,
   LogOut,
-  Copy,
   ChevronRight,
   Leaf,
   Receipt,
-  Clock,
   CheckCheck,
   Pencil,
   Trash2,
-  Menu,
-  RotateCcw,
-  Heart,
+  Bell,
+  MessageCircle,
+  Settings,
   LoaderCircle,
 } from "lucide-react";
 import "./style.css";
@@ -38,6 +34,8 @@ import {
 } from "./Community.jsx";
 import AdminCommunity from "./AdminCommunity.jsx";
 import AdminPanel from "./AdminPanel.jsx";
+import Dashboard from "./Dashboard.jsx";
+import "./design.css";
 import { t, locale, useLanguage, LanguageSwitch } from "./i18n.jsx";
 const money = (n) =>
   new Intl.NumberFormat(locale(), {
@@ -151,7 +149,7 @@ function App() {
     [toast, setToast] = useState(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [mobile, setMobile] = useState(false),
+    [ledgerView, setLedgerView] = useState("all"),
     [filter, setFilter] = useState("open");
   const timer = useRef();
   function notify(message, undo) {
@@ -242,13 +240,18 @@ function App() {
     }
   }
   const nav = [
-    ["overview", LayoutDashboard, t("Overview")],
+    ["overview", House, t("Today")],
     ["chores", ListChecks, t("Chores")],
-    ["expenses", Wallet, t("Expenses")],
-    ["household", Users, t("Household")],
-    ["chat", Users, t("Household chat")],
-    ["notifications", ListChecks, t("Notifications")],
+    ["expenses", Wallet, t("Ledger")],
+    ["chat", MessageCircle, t("Chat")],
+    ["household", Users, t("Our home")],
   ];
+  function navigate(next, view = "all") {
+    setPage(next);
+    if (next === "chores") setFilter(view === "all" ? "open" : view);
+    if (next === "expenses") setLedgerView(view);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
   if (boot)
     return (
       <div className="loading">
@@ -257,7 +260,13 @@ function App() {
         <p>{t("Making room for you\u2026")}</p>
       </div>
     );
-  if (!user) return <Auth onDone={refresh} initialError={error} />;
+  if (!user)
+    return (
+      <>
+        <LanguageSwitch />
+        <Auth onDone={refresh} initialError={error} />
+      </>
+    );
   if (user.must_change_password || location.pathname === "/account")
     return <PasswordChange api={api} forced={user.must_change_password} />;
   if (location.pathname === "/settlements")
@@ -313,12 +322,6 @@ function App() {
     );
   const name = (id) =>
     data.members.find((m) => m.id === id)?.name || t("Unassigned");
-  const mine = data.chores.filter(
-      (c) => c.assignee_id === user.id && !c.completed_at,
-    ),
-    overdue = mine.filter((c) => c.due_date < today());
-  const balance = data.balances.find((b) => b.id === user.id)?.balance || 0;
-  const totalExpenses = data.expenses.reduce((n, e) => n + e.amount, 0);
   const activeChores = data.chores.filter((c) => !c.completed_at),
     done = data.chores.length - activeChores.length;
   function ChoreRow({ chore: c }) {
@@ -432,13 +435,12 @@ function App() {
   }
   return (
     <div className="app-shell">
-      <aside className={"sidebar " + (mobile ? "visible" : "")}>
+      <aside className="sidebar">
         <Brand />
         <button
           className="house-switch"
           onClick={() => {
-            setPage("household");
-            setMobile(false);
+            navigate("household");
           }}
         >
           <span className="house-icon">
@@ -457,20 +459,18 @@ function App() {
           <ChevronRight size={16} />
         </button>
         <div className="nav-label">{t("YOUR SPACE")}</div>
-        <nav>
+        <nav aria-label={t("Main navigation")}>
           {nav.map(([key, Icon, label]) => (
             <button
               key={key}
               aria-current={page === key ? "page" : undefined}
               className={page === key ? "active" : ""}
               onClick={() => {
-                setPage(key);
-                setMobile(false);
+                navigate(key);
               }}
             >
               <Icon size={20} />
               {label}
-              {key === "notifications" && <Badges api={api} user={user} />}
               {key === "chat" && <Badges api={api} user={user} chat />}
               {key === "chores" && activeChores.length > 0 && (
                 <span className="nav-count">{activeChores.length}</span>
@@ -486,19 +486,7 @@ function App() {
               {t("Admin panel")}
             </a>
           )}
-          <div className="sidebar-note">
-            <Leaf size={22} />
-            <p>
-              {t("A happy home is")}
-              <br />
-              {t("a team effort.")}
-            </p>
-            <small>
-              {t("A little less coordinating.")}
-              <br />
-              {t("A little more living.")}
-            </small>
-          </div>
+          <LanguageSwitch />
           <div className="profile">
             <Avatar name={user.name} />
             <span>
@@ -523,265 +511,48 @@ function App() {
           </div>
         </div>
       </aside>
-      {mobile && (
-        <button
-          className="scrim"
-          aria-label={t("Close menu")}
-          onClick={() => setMobile(false)}
-        />
-      )}
-      <div className="workspace">
+      <div className={"workspace " + (page === "chat" ? "chat-workspace" : "")}>
         <header className="topbar">
-          <button
-            className="icon-button mobile-menu"
-            aria-label={t("Open menu")}
-            onClick={() => setMobile(!mobile)}
-          >
-            <Menu />
-          </button>
-          <span>
-            {data.household.name}
-            <ChevronRight size={14} />
-            <strong>{nav.find((n) => n[0] === page)[2]}</strong>
-          </span>
-          <span className="topbar-right">
-            <span className="live-dot" />
-            {" " + t("All under one roof")} <Avatar name={user.name} />
-          </span>
+          <div className="topbar-location">
+            <span className="house-icon">
+              <House size={18} />
+            </span>
+            <span>
+              <strong>{data.household.name}</strong>
+              <small>{t("A little more living, together.")}</small>
+            </span>
+          </div>
+          <div className="topbar-tools">
+            <button
+              className={
+                "icon-button notification-button " +
+                (page === "notifications" ? "active" : "")
+              }
+              aria-label={t("Notifications")}
+              onClick={() => navigate("notifications")}
+            >
+              <Bell size={21} />
+              <Badges api={api} user={user} />
+            </button>
+            <button
+              className="profile-button"
+              aria-label={t("Your profile")}
+              onClick={() => navigate("household")}
+            >
+              <Avatar name={user.name} />
+            </button>
+          </div>
         </header>
         <main id="main-content">
           {page === "overview" && (
-            <>
-              <div className="page-heading">
-                <div>
-                  <div className="eyebrow">{t("YOUR HOME, IN HARMONY")}</div>
-                  <h1>
-                    {t("Hey,") + " "}
-                    {user.name.split(" ")[0]} <span className="wave">☀</span>
-                  </h1>
-                  <p>
-                    {t(
-                      "Make a little room for a good day. Here\u2019s what\u2019s happening at home.",
-                    )}
-                  </p>
-                </div>
-                <div className="date-chip">
-                  <Clock size={16} />
-                  {new Date().toLocaleDateString(locale(), {
-                    weekday: "short",
-                    month: "short",
-                    day: "numeric",
-                  })}
-                </div>
-              </div>
-              <section className="hero">
-                <div>
-                  <span className="hero-kicker">
-                    <Leaf size={16} />
-                    {" " + t("A LITTLE LESS COORDINATING")}
-                  </span>
-                  <h2>
-                    {t("Shared space.")}
-                    <br />
-                    {t("Lighter days.")}
-                  </h2>
-                  <p>
-                    {t("Keep the chores clear and the costs fair.")}
-                    <br />
-                    {t("The rest is just living together.")}
-                  </p>
-                  <div className="actions">
-                    <button
-                      className="button light"
-                      onClick={() =>
-                        setModal({
-                          type: "chore",
-                        })
-                      }
-                    >
-                      <Plus size={17} />
-                      {t("Add a chore")}
-                    </button>
-                    <button
-                      className="button hero-outline"
-                      onClick={() =>
-                        setModal({
-                          type: "expense",
-                        })
-                      }
-                    >
-                      <Plus size={17} />
-                      {t("Record expense")}
-                    </button>
-                  </div>
-                </div>
-                <HomeArt />
-              </section>
-              <section className="stats">
-                <button
-                  className="stat-card"
-                  onClick={() => {
-                    setPage("chores");
-                    setFilter("mine");
-                  }}
-                >
-                  <span className="stat-top">
-                    {t("My to-dos")}{" "}
-                    <span className="stat-icon sage">
-                      <ListChecks size={19} />
-                    </span>
-                  </span>
-                  <strong>
-                    {mine.length}
-                    <small>
-                      {" "}
-                      {mine.length === 1 ? t("chore") : t("chores")}
-                    </small>
-                  </strong>
-                  <span className={overdue.length ? "warning" : "muted"}>
-                    {overdue.length
-                      ? t("{0} overdue \xB7 Let\u2019s catch up", [
-                          overdue.length,
-                        ])
-                      : t("A little care goes a long way")}
-                  </span>
-                  <ArrowUpRight className="stat-arrow" size={17} />
-                </button>
-                <button
-                  className="stat-card"
-                  onClick={() => setPage("expenses")}
-                >
-                  <span className="stat-top">
-                    {t("My balance")}{" "}
-                    <span className="stat-icon sand">
-                      <Wallet size={19} />
-                    </span>
-                  </span>
-                  <strong>{money(Math.abs(balance))}</strong>
-                  <span className={balance < 0 ? "warning" : "muted"}>
-                    {balance < 0
-                      ? t("You owe your household")
-                      : balance > 0
-                        ? t("Your household owes you")
-                        : t("All settled up. Looking good!")}
-                  </span>
-                  <ArrowUpRight className="stat-arrow" size={17} />
-                </button>
-                <button
-                  className="stat-card"
-                  onClick={() => {
-                    setPage("chores");
-                    setFilter("done");
-                  }}
-                >
-                  <span className="stat-top">
-                    {t("Team effort")}{" "}
-                    <span className="stat-icon lilac">
-                      <CheckCheck size={19} />
-                    </span>
-                  </span>
-                  <strong>
-                    {done}
-                    <small>{" " + t("completed")}</small>
-                  </strong>
-                  <span className="muted">
-                    {t("Little things, done together")}
-                  </span>
-                  <ArrowUpRight className="stat-arrow" size={17} />
-                </button>
-              </section>
-              <div className="dashboard-columns">
-                <section className="panel">
-                  <div className="panel-heading">
-                    <div>
-                      <h2>
-                        {t("On your list")}{" "}
-                        <span className="count">{mine.length}</span>
-                      </h2>
-                      <p>{t("Your next small wins.")}</p>
-                    </div>
-                    <button
-                      className="text-button"
-                      onClick={() => {
-                        setPage("chores");
-                        setFilter("mine");
-                      }}
-                    >
-                      {t("View all") + " "}
-                      <ArrowRight size={14} />
-                    </button>
-                  </div>
-                  {mine.length ? (
-                    mine
-                      .slice(0, 4)
-                      .map((c) => <ChoreRow key={c.id} chore={c} />)
-                  ) : (
-                    <Empty title={t("A little breathing room")}>
-                      {t("You have no open chores. Enjoy your space.")}
-                    </Empty>
-                  )}
-                  <button
-                    className="panel-add"
-                    onClick={() =>
-                      setModal({
-                        type: "chore",
-                      })
-                    }
-                  >
-                    <Plus size={16} />
-                    {" " + t("Add a chore")}
-                  </button>
-                </section>
-                <section className="panel">
-                  <div className="panel-heading">
-                    <div>
-                      <h2>{t("Recent expenses")}</h2>
-                      <p>{t("The little things you share.")}</p>
-                    </div>
-                    <button
-                      className="text-button"
-                      onClick={() => setPage("expenses")}
-                    >
-                      {t("View all") + " "}
-                      <ArrowRight size={14} />
-                    </button>
-                  </div>
-                  {data.expenses.length ? (
-                    data.expenses
-                      .slice(0, 3)
-                      .map((e) => <ExpenseRow key={e.id} expense={e} />)
-                  ) : (
-                    <Empty
-                      icon={Receipt}
-                      title={t("Start with a shared purchase")}
-                    >
-                      {t(
-                        "Soap, snacks, or trash bags \u2014 keep it all in one place.",
-                      )}
-                    </Empty>
-                  )}
-                  <button
-                    className="panel-add"
-                    onClick={() =>
-                      setModal({
-                        type: "expense",
-                      })
-                    }
-                  >
-                    <Plus size={16} />
-                    {" " + t("Record an expense")}
-                  </button>
-                </section>
-              </div>
-              <div className="home-footer">
-                <Heart size={15} />
-                <span>
-                  {t(
-                    "Good roommates don\u2019t read minds. They stay on the same page.",
-                  )}
-                </span>
-              </div>
-            </>
+            <Dashboard
+              data={data}
+              user={user}
+              ChoreRow={ChoreRow}
+              ExpenseRow={ExpenseRow}
+              navigate={navigate}
+              onAdd={(type) => setModal({ type })}
+            />
           )}
           {page === "chores" && (
             <>
@@ -876,6 +647,8 @@ function App() {
               api={api}
               user={user}
               onAdd={() => setModal({ type: "expense" })}
+              initialView={ledgerView}
+              afterChange={refresh}
             />
           )}
           {page === "chat" && <Chat api={api} user={user} />}
@@ -931,38 +704,52 @@ function App() {
                 </section>
                 <Invitations api={api} user={user} after={refresh} />
               </div>
-              <div className="panel how-it-works">
-                <h2>{t("A simple way to live together")}</h2>
-                <div>
-                  <article>
-                    <ListChecks />
-                    <h3>{t("Make responsibilities visible")}</h3>
-                    <p>
-                      {t(
-                        "Add an assignee and a due date. Keep the plan clear for everyone.",
-                      )}
-                    </p>
-                  </article>
-                  <article>
-                    <Wallet />
-                    <h3>{t("Share the costs fairly")}</h3>
-                    <p>
-                      {t(
-                        "Split equally or set individual amounts. Review every share before saving.",
-                      )}
-                    </p>
-                  </article>
-                  <article>
-                    <Heart />
-                    <h3>{t("Keep each other in the loop")}</h3>
-                    <p>
-                      {t(
-                        "Mark chores complete and record repayments. A shared record means less asking.",
-                      )}
-                    </p>
-                  </article>
+              <section className="panel household-preferences">
+                <div className="panel-heading">
+                  <div>
+                    <h2>{t("Your space, your settings")}</h2>
+                    <p>{user.name}</p>
+                  </div>
+                  <Settings size={20} />
                 </div>
-              </div>
+                <div className="settings-links">
+                  <a href="/account">
+                    <Settings size={18} />
+                    {t("Account")}
+                    <ChevronRight size={16} />
+                  </a>
+                  <a href="/settlements">
+                    <Wallet size={18} />
+                    {t("Financial history")}
+                    <ChevronRight size={16} />
+                  </a>
+                  {user.is_admin && (
+                    <a href="/admin">
+                      <Users size={18} />
+                      {t("Admin panel")}
+                      <ChevronRight size={16} />
+                    </a>
+                  )}
+                </div>
+                <div className="mobile-preferences">
+                  <LanguageSwitch />
+                  <button
+                    className="text-button"
+                    onClick={async () => {
+                      try {
+                        await api("/auth/logout", "POST");
+                        setUser(null);
+                        setData(null);
+                      } catch (e) {
+                        notify(e.message);
+                      }
+                    }}
+                  >
+                    <LogOut size={18} />
+                    {t("Log out")}
+                  </button>
+                </div>
+              </section>
             </>
           )}
         </main>
@@ -972,6 +759,22 @@ function App() {
           <span>{t("USD \xB7 No money moves through this app")}</span>
         </footer>
       </div>
+      <nav className="bottom-nav" aria-label={t("Main navigation")}>
+        {nav.map(([key, Icon, label]) => (
+          <button
+            key={key}
+            className={page === key ? "active" : ""}
+            aria-current={page === key ? "page" : undefined}
+            onClick={() => navigate(key)}
+          >
+            <span>
+              <Icon size={22} />
+              {key === "chat" && <Badges api={api} user={user} chat />}
+            </span>
+            <span>{label}</span>
+          </button>
+        ))}
+      </nav>
       {modal && (
         <Modal
           title={
@@ -1250,96 +1053,99 @@ function Onboarding({ user, onDone, onLogout }) {
     }
   }
   return (
-    <div className="onboarding">
-      <div className="community-links">
-        <a href="/settlements">{t("Settlements")}</a>
-        <a href="/notifications">{t("Notifications")}</a>
-        <a href="/account">{t("Account")}</a>
-      </div>
-      {user.is_admin && (
-        <a className="button secondary admin-entry" href="/admin">
-          {t("Admin panel")}
-        </a>
-      )}
-      <Brand />
-      <section className="panel">
-        <span className="stat-icon sage">
-          <House size={26} />
-        </span>
-        <h1>{t("Find your shared space.")}</h1>
-        <p>
-          {t("Hi") + " "}
-          {user.name.split(" ")[0]}
-          {t(", start a household or join your roommates.")}
-        </p>
-        <div className="auth-tabs">
-          <button
-            className={mode === "create" ? "selected" : ""}
-            onClick={() => {
-              setMode("create");
-              setError("");
-            }}
-          >
-            {t("Create a household")}
-          </button>
-          <button
-            className={mode === "join" ? "selected" : ""}
-            onClick={() => {
-              setMode("join");
-              setError("");
-            }}
-          >
-            {t("Join a household")}
-          </button>
+    <>
+      <LanguageSwitch />
+      <div className="onboarding">
+        <div className="community-links">
+          <a href="/settlements">{t("Settlements")}</a>
+          <a href="/notifications">{t("Notifications")}</a>
+          <a href="/account">{t("Account")}</a>
         </div>
-        <form onSubmit={submit} key={mode}>
-          {mode === "create" ? (
-            <Field
-              label={t("Household name")}
-              hint={t(
-                "Something everyone recognizes. You\u2019ll get a code to invite roommates.",
-              )}
+        {user.is_admin && (
+          <a className="button secondary admin-entry" href="/admin">
+            {t("Admin panel")}
+          </a>
+        )}
+        <Brand />
+        <section className="panel">
+          <span className="stat-icon sage">
+            <House size={26} />
+          </span>
+          <h1>{t("Find your shared space.")}</h1>
+          <p>
+            {t("Hi") + " "}
+            {user.name.split(" ")[0]}
+            {t(", start a household or join your roommates.")}
+          </p>
+          <div className="auth-tabs">
+            <button
+              className={mode === "create" ? "selected" : ""}
+              onClick={() => {
+                setMode("create");
+                setError("");
+              }}
             >
-              <input
-                name="name"
-                required
-                maxLength={60}
-                placeholder={t("e.g. SSR \xB7 Apartment 402")}
-              />
-            </Field>
-          ) : (
-            <Field
-              label={t("Invitation code")}
-              hint={t("Ask a roommate for the code on their Household page.")}
+              {t("Create a household")}
+            </button>
+            <button
+              className={mode === "join" ? "selected" : ""}
+              onClick={() => {
+                setMode("join");
+                setError("");
+              }}
             >
-              <input
-                name="code"
-                required
-                maxLength={30}
-                placeholder={t("Enter your invitation code")}
-                autoCapitalize="characters"
-              />
-            </Field>
-          )}
-          {error && (
-            <p className="form-error" role="alert">
-              {t(error)}
-            </p>
-          )}
-          <Submit busy={busy}>
-            {mode === "create" ? t("Create our home") : t("Join our home")}
-            <ArrowRight size={17} />
-          </Submit>
-        </form>
-        <p className="footnote">
-          {t("One household per account keeps things simple.")}
-        </p>
-      </section>
-      <button className="text-button" onClick={onLogout}>
-        <LogOut size={16} />
-        {t("Log out")}
-      </button>
-    </div>
+              {t("Join a household")}
+            </button>
+          </div>
+          <form onSubmit={submit} key={mode}>
+            {mode === "create" ? (
+              <Field
+                label={t("Household name")}
+                hint={t(
+                  "Something everyone recognizes. You\u2019ll get a code to invite roommates.",
+                )}
+              >
+                <input
+                  name="name"
+                  required
+                  maxLength={60}
+                  placeholder={t("e.g. SSR \xB7 Apartment 402")}
+                />
+              </Field>
+            ) : (
+              <Field
+                label={t("Invitation code")}
+                hint={t("Ask a roommate for the code on their Household page.")}
+              >
+                <input
+                  name="code"
+                  required
+                  maxLength={30}
+                  placeholder={t("Enter your invitation code")}
+                  autoCapitalize="characters"
+                />
+              </Field>
+            )}
+            {error && (
+              <p className="form-error" role="alert">
+                {t(error)}
+              </p>
+            )}
+            <Submit busy={busy}>
+              {mode === "create" ? t("Create our home") : t("Join our home")}
+              <ArrowRight size={17} />
+            </Submit>
+          </form>
+          <p className="footnote">
+            {t("One household per account keeps things simple.")}
+          </p>
+        </section>
+        <button className="text-button" onClick={onLogout}>
+          <LogOut size={16} />
+          {t("Log out")}
+        </button>
+      </div>
+    </>
   );
 }
 function Modal({ title, onClose, children }) {
@@ -1831,9 +1637,4 @@ function ExpenseForm({ data: allData, user, busy, save, error, close }) {
     </form>
   );
 }
-createRoot(document.getElementById("root")).render(
-  <>
-    <LanguageSwitch />
-    <App />
-  </>,
-);
+createRoot(document.getElementById("root")).render(<App />);

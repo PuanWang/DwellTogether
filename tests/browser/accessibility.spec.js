@@ -65,9 +65,8 @@ test("keyboard dialogs and WCAG checks on authentication and household views", a
   await expect(trigger).toBeFocused();
   await page.setViewportSize({ width: 375, height: 812 });
   await expect(page.locator(".sidebar")).not.toBeVisible();
-  await page.getByRole("button", { name: "Open menu" }).click();
-  await expect(page.locator(".sidebar")).toBeVisible();
-  await page.getByRole("button", { name: "Household", exact: true }).click();
+  await expect(page.locator(".bottom-nav")).toBeVisible();
+  await page.getByRole("button", { name: "Our home", exact: true }).click();
   await expect(page.locator(".sidebar")).not.toBeVisible();
   results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])

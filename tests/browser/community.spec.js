@@ -90,7 +90,7 @@ test("manual user creation, forced password, invitations, anonymous chat, report
       .last()
       .click();
     await page.goto("/");
-    await page.getByRole("button", { name: "Household", exact: true }).click();
+    await page.getByRole("button", { name: "Our home", exact: true }).click();
     await page.getByLabel("Valid for (hours)").fill("2");
     await page
       .getByRole("button", { name: "Generate invitation", exact: true })
@@ -102,9 +102,7 @@ test("manual user creation, forced password, invitations, anonymous chat, report
     await peer.getByLabel("Invitation code").fill(code);
     await peer.getByRole("button", { name: "Join our home" }).click();
     await expect(peer.getByRole("heading", { name: "Hey, New" })).toBeVisible();
-    await peer
-      .getByRole("button", { name: "Household chat", exact: true })
-      .click();
+    await peer.getByRole("button", { name: "Chat", exact: true }).click();
     await peer
       .getByLabel("Message", { exact: true })
       .fill("Hello anonymously https://example.com/picture.png");
@@ -113,7 +111,7 @@ test("manual user creation, forced password, invitations, anonymous chat, report
     await expect(peer.locator(".chat-feed")).toContainText("Hello anonymously");
     expect(await peer.locator(".chat-feed img").count()).toBe(0);
     await page.reload();
-    await page.getByRole("button", { name: /Household chat/ }).click();
+    await page.getByRole("button", { name: /Chat/ }).click();
     const message = page.locator(".chat-feed article").first();
     await expect(message).toContainText("Anonymous");
     await expect(message).not.toContainText("New roommate");
@@ -144,9 +142,7 @@ test("manual user creation, forced password, invitations, anonymous chat, report
       .click();
     await expect(report.getByRole("heading")).toContainText("resolved");
     await peer.reload();
-    await peer
-      .getByRole("button", { name: "Household chat", exact: true })
-      .click();
+    await peer.getByRole("button", { name: "Chat", exact: true }).click();
     await expect(peer.locator(".chat-feed")).toContainText(
       "This message was hidden by an administrator.",
     );
@@ -179,7 +175,7 @@ test("manual user creation, forced password, invitations, anonymous chat, report
     await peer.getByRole("button", { name: "Send", exact: true }).click();
     await expect(peer.getByRole("dialog")).toContainText("Looks clean");
     await peer.keyboard.press("Escape");
-    await peer.getByRole("button", { name: "Household", exact: true }).click();
+    await peer.getByRole("button", { name: "Our home", exact: true }).click();
     await peer
       .getByRole("button", { name: "Generate invitation", exact: true })
       .click();
