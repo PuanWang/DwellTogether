@@ -37,3 +37,12 @@ Currency is USD; no money moves through this app. Recurrence follows America/Chi
 The mobile-first interface refresh was built separately from the live frontend. All eight browser scenarios passed: seven completed in the final batch before the runner was terminated, and the remaining management scenario passed in a separate run. Formatting and diff whitespace checks passed. No server API or database schema changed.
 
 New coverage verifies that simultaneous incoming and outgoing debts remain visible even when the net balance is zero, pending expense and repayment review, immediate dashboard updates after confirmation, Chinese/English navigation, chat sending with the composer in view, 320–1440 pixel layouts, and automated accessibility checks of populated screens. Synthetic screenshots and implementation notes are in `DESIGN_AND_EVALUATION.md`.
+
+
+## Production release verification
+
+The interface release (`8a40d69`) was published to the public HTTPS hostname after the production build matched the tested assets byte for byte. The old frontend was archived before the index was replaced atomically, and older hashed assets remain available for existing browser sessions. The Node process and database did not require a restart or migration.
+
+Public browser checks initially exposed truncated JavaScript responses: nginx logged permission-denied failures while opening proxy temporary files, and Chromium reported `ERR_HTTP2_PROTOCOL_ERROR`. The same failure was present in earlier logs for the previous bundle. The site's proxy now uses `proxy_max_temp_file_size 0`, retaining memory buffering without disk spooling. The configured HTTPS site passed `nginx -t` and was reloaded; TLS and visitor-IP settings were preserved. See the [nginx directive documentation](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_max_temp_file_size).
+
+After the fix, public HTML, JavaScript and CSS matched the release. Fresh Chromium sessions at desktop and phone widths loaded the new login interface and switched English/Chinese without application errors or failed same-origin requests. Unauthenticated administrator access returned 401, and the public health endpoint returned `{"status":"ok"}`. No production test accounts or financial records were created.
