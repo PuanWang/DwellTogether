@@ -9,6 +9,12 @@ import {
 } from "lucide-react";
 import { t, locale, LanguageSwitch } from "./i18n.jsx";
 import "./community.css";
+import {
+  useChatEvents,
+  useChatFeed,
+  chatReadKey,
+  markChatRead,
+} from "./chat.js";
 export const cash = (n) =>
   new Intl.NumberFormat(locale(), {
     style: "currency",
@@ -298,22 +304,66 @@ export function Pagination({ data, reset, next }) {
 }
 export function Badges({ api, user, chat = false }) {
   const [count, setCount] = useState(0);
+  const refresh = useRef(() => {});
+  const chatStatus = useChatEvents(
+    user,
+    (event) => {
+      if (event.type === "revoked") setCount(0);
+      else if (
+        event.type === "sync" ||
+        (event.type === "changed" && event.chore_id === null)
+      )
+        refresh.current();
+    },
+    chat,
+  );
   useEffect(() => {
+    let active = true,
+      running = false,
+      pending = false;
     const load = async () => {
+      pending = true;
+      if (running || !active) return;
+      running = true;
       try {
-        const key = `dwell.chat.${user.id}.${user.household_id}`;
-        const d = await api(
-          chat
-            ? "/chat/unread?after=" + (localStorage.getItem(key) || 0)
-            : "/notifications",
-        );
-        setCount(chat ? d.count : d.unread);
-      } catch {}
+        do {
+          pending = false;
+          const key = chatReadKey(user);
+          let lastSeen = 0;
+          try {
+            lastSeen = Number(localStorage.getItem(key)) || 0;
+          } catch {}
+          const d = await api(
+            chat ? "/chat/unread?after=" + lastSeen : "/notifications",
+          );
+          if (active) setCount(chat ? d.count : d.unread);
+        } while (pending && active);
+      } catch {
+      } finally {
+        running = false;
+      }
     };
+    refresh.current = load;
     load();
-    const timer = setInterval(load, 10000);
-    return () => clearInterval(timer);
+    const timer = chat ? null : setInterval(load, 10000);
+    if (chat) {
+      window.addEventListener("dwell-chat-read", load);
+      window.addEventListener("storage", load);
+    }
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("dwell-chat-read", load);
+      window.removeEventListener("storage", load);
+    };
   }, [api, user.id, user.household_id, chat]);
+  useEffect(() => {
+    if (!chat || chatStatus !== "reconnecting") return;
+    const timer = setInterval(() => {
+      if (!document.hidden) refresh.current();
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [chat, chatStatus]);
   return count > 0 ? <span className="nav-count">{count}</span> : null;
 }
 export function Invitations({ api, user, after }) {
@@ -436,36 +486,35 @@ export function Chat({ api, user, chore }) {
     [report, setReport] = useState(null),
     [body, setBody] = useState(""),
     [anon, setAnon] = useState(false),
+    [sendError, setSendError] = useState(""),
     [busy, setBusy] = useState(false);
   const feed = useRef(null);
   const nearBottom = useRef(true);
-  const query = new URLSearchParams();
-  if (chore) query.set("chore_id", chore.id);
-  if (before) query.set("before", before);
-  const { data, error, reload, setError } = useFeed(
+  const sendAttempt = useRef(null);
+  const { data, error, reload, status, newMessages } = useChatFeed(
     api,
-    "/messages?" + query,
-    5000,
+    user,
+    chore?.id,
+    before,
   );
   useEffect(() => {
     if (!before && nearBottom.current && feed.current)
       feed.current.scrollTop = feed.current.scrollHeight;
   }, [data?.items?.at(-1)?.id, before]);
   useEffect(() => {
-    try {
-      if (!chore && !before && data?.items.length) {
-        const key = `dwell.chat.${user.id}.${user.household_id}`;
-        localStorage.setItem(
-          key,
-          String(
-            Math.max(
-              Number(localStorage.getItem(key) || 0),
-              data.items.at(-1).id,
-            ),
-          ),
-        );
-      }
-    } catch {}
+    const read = () => {
+      if (
+        !chore &&
+        !before &&
+        !document.hidden &&
+        nearBottom.current &&
+        data?.items.length
+      )
+        markChatRead(user, data.items.at(-1).id);
+    };
+    read();
+    document.addEventListener("visibilitychange", read);
+    return () => document.removeEventListener("visibilitychange", read);
   }, [data, chore, before, user.id, user.household_id]);
   return (
     <section
@@ -480,7 +529,13 @@ export function Chat({ api, user, chore }) {
             {chore ? t("Comments") + " · " + chore.title : t("Household chat")}
           </h2>
           <p className="chat-subtitle">
-            {t("A little conversation makes a home.")}
+            {t(
+              status === "live"
+                ? "Live updates"
+                : status === "revoked"
+                  ? "Please log in to continue."
+                  : "Connecting… Messages will sync automatically.",
+            )}
           </p>
         </div>
       </div>
@@ -489,12 +544,31 @@ export function Chat({ api, user, chore }) {
           "Text and HTTPS links only. Anonymous posts hide your identity from roommates, but administrators can see who posted them.",
         )}
       </p>
-      <ErrorBox error={error} />
+      <ErrorBox error={sendError || error} />
       <Pagination
         data={data}
-        reset={() => setBefore("")}
+        reset={() => {
+          nearBottom.current = true;
+          setBefore("");
+          if (!before) {
+            if (feed.current)
+              feed.current.scrollTop = feed.current.scrollHeight;
+            reload();
+          }
+        }}
         next={() => setBefore(data.items[0].id)}
       />
+      {newMessages && before && (
+        <button
+          className="button secondary"
+          onClick={() => {
+            nearBottom.current = true;
+            setBefore("");
+          }}
+        >
+          {t("New messages · Back to latest")}
+        </button>
+      )}
       <div
         className="chat-feed"
         ref={feed}
@@ -505,6 +579,14 @@ export function Chat({ api, user, chore }) {
           const el = feed.current;
           nearBottom.current =
             el.scrollHeight - el.clientHeight - el.scrollTop < 80;
+          if (
+            !chore &&
+            !before &&
+            nearBottom.current &&
+            !document.hidden &&
+            data?.items.length
+          )
+            markChatRead(user, data.items.at(-1).id);
         }}
       >
         {data && !data.items.length && (
@@ -560,19 +642,34 @@ export function Chat({ api, user, chore }) {
           className="action-form chat-composer"
           onSubmit={async (e) => {
             e.preventDefault();
+            if (busy) return;
             setBusy(true);
+            setSendError("");
+            const content = JSON.stringify({
+              body,
+              anonymous: anon,
+              chore_id: chore?.id,
+            });
+            if (sendAttempt.current?.content !== content)
+              sendAttempt.current = { content, id: crypto.randomUUID() };
             try {
               await api("/messages", "POST", {
-                body,
-                anonymous: anon,
-                chore_id: chore?.id,
+                ...JSON.parse(content),
+                client_id: sendAttempt.current.id,
               });
+              sendAttempt.current = null;
               nearBottom.current = true;
+              if (feed.current)
+                feed.current.scrollTop = feed.current.scrollHeight;
               setBody("");
               setBefore("");
-              await reload();
+              if (!before) reload(false);
             } catch (e) {
-              setError(e.message);
+              setSendError(
+                e.status
+                  ? e.message
+                  : "Could not confirm delivery. Your draft is saved; retry safely.",
+              );
             } finally {
               setBusy(false);
             }
@@ -581,7 +678,9 @@ export function Chat({ api, user, chore }) {
           <label className="field">
             <span className="sr-only">{t("Message")}</span>
             <textarea
+              aria-label={t("Message")}
               value={body}
+              disabled={busy}
               onChange={(e) => setBody(e.target.value)}
               required
               rows={2}
@@ -594,13 +693,19 @@ export function Chat({ api, user, chore }) {
               <input
                 type="checkbox"
                 checked={anon}
+                disabled={busy}
                 onChange={(e) => setAnon(e.target.checked)}
               />{" "}
               {t("Post anonymously")}
             </label>
             <button
               className="button primary"
-              disabled={busy || [...body.trim()].length > 1000 || !body.trim()}
+              disabled={
+                busy ||
+                status === "revoked" ||
+                [...body.trim()].length > 1000 ||
+                !body.trim()
+              }
             >
               <Send size={17} />
               {t("Send")}

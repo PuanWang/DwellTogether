@@ -46,3 +46,21 @@ The interface release (`8a40d69`) was published to the public HTTPS hostname aft
 Public browser checks initially exposed truncated JavaScript responses: nginx logged permission-denied failures while opening proxy temporary files, and Chromium reported `ERR_HTTP2_PROTOCOL_ERROR`. The same failure was present in earlier logs for the previous bundle. The site's proxy now uses `proxy_max_temp_file_size 0`, retaining memory buffering without disk spooling. The configured HTTPS site passed `nginx -t` and was reloaded; TLS and visitor-IP settings were preserved. See the [nginx directive documentation](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_max_temp_file_size).
 
 After the fix, public HTML, JavaScript and CSS matched the release. Fresh Chromium sessions at desktop and phone widths loaded the new login interface and switched English/Chinese without application errors or failed same-origin requests. Unauthenticated administrator access returned 401, and the public health endpoint returned `{"status":"ok"}`. No production test accounts or financial records were created.
+
+## Realtime chat verification — October 29, 2026
+
+The chat update was built into `/tmp/dwell-v2-dist` and tested against the dedicated `_test` database. No production service restart or production database changes were performed.
+
+- `npm test`: all 22 tests passed, including eight new database-backed chat subtests.
+- Five distinct Chromium scenarios passed across targeted runs: realtime chat, the existing community workflow, both language scenarios, and the mobile design/accessibility scenario.
+- Formatting and diff whitespace checks passed.
+
+The realtime browser scenario verifies one shared SSE connection per tab, no chat/unread requests during a six-second idle window (longer than the previous polling interval), receipt without refresh within a three-second assertion window, incremental fetches, retry after a committed POST loses its response without duplication, offline recovery including missed moderation changes, recovery from HTTP 503, live moderation, older-page preservation/new-message navigation, and unread badge updates. These are functional timing assertions in a local test environment, not production latency or load benchmarks.
+
+API coverage verifies household isolation and anonymous identity omission, notifications only after commit (none for rollback), concurrent idempotent retries and conflicting keys, ascending multi-page catch-up without gaps/duplicates, pagination validation, hidden-body omission, and revocation of open streams on logout, session expiry/version change, account disablement and household change. PostgreSQL LISTEN/NOTIFY supports multiple app instances; multi-instance load testing and Safari/Firefox testing were not performed.
+
+### Realtime chat production release
+
+Published the tested chat assets and restarted `dwelltogether` to apply the additive message-key/index/notification-trigger schema update. The previous frontend and a restricted-access database dump are retained at `/var/backups/dwelltogether-chat-release/`. Older hashed frontend assets remain available for existing sessions. Existing Cloudflare/nginx TLS configuration was retained.
+
+Local and public HTTPS health checks returned `{"status":"ok"}`; unauthenticated SSE access returned 401. Public HTML and JavaScript matched the release files byte for byte. Production message-key migration and the PostgreSQL LISTEN connection were checked. Public Chromium login/language switching was smoke-tested; authenticated realtime scenarios were verified against the isolated test database as described above.

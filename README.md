@@ -65,7 +65,7 @@ Every amount is an integer number of USD cents. Equal splitting allocates remain
 
 Users cannot delete financial records. Admins may void them with a reason, keeping original events and notifying parties. Closing an account anonymizes its profile and retains a stable historical ID; archiving a household releases members while preserving their own settlements. Historical members cannot read the former household's chat or chores. Admin-specific identity inspection is audited; normal APIs omit anonymous author identities.
 
-Chore schedules run every minute using America/Chicago calendar dates and generate independent occurrences; a unique series/date constraint prevents duplicates. Chat refreshes every five seconds and notifications/ledger every ten seconds while visible. Chat supports clickable HTTPS links, without fetching external images. No actual payment processing, email ownership verification or email password-recovery service is configured.
+Chore schedules run every minute using America/Chicago calendar dates and generate independent occurrences; a unique series/date constraint prevents duplicates. Chat uses one shared Server-Sent Events (SSE) connection per browser tab, with incremental message fetches on commit-time PostgreSQL notifications. Reconnect/visibility recovery resynchronizes the current page, including moderation changes; a 15-second fallback runs only while SSE is disconnected. Notifications/ledger refresh every ten seconds while visible. Chat supports clickable HTTPS links, without fetching external images. No actual payment processing, email ownership verification or email password-recovery service is configured.
 
 ## Production operations
 
@@ -75,6 +75,7 @@ The server runs as the unprivileged `dwell` system user. Secrets are in root-rea
 - Status: `systemctl status dwelltogether nginx postgresql`.
 - Logs: `journalctl -u dwelltogether`.
 - Health: `curl -f https://dwelltogether.bloomintoyou.org/api/health`.
+- Cloudflare Proxy: see [Cloudflare deployment](docs/CLOUDFLARE.md) for strict HTTPS, trusted visitor IPs and API cache settings.
 - Backups: daily local PostgreSQL custom-format dumps in `/var/backups/dwelltogether`, retained 14 days by `dwelltogether-backup.timer`. These are local backups; arrange an off-server copy for disaster recovery.
 - Restore to a NEW empty database: `sudo -u postgres pg_restore --no-owner --role=dwell --dbname=NEW_DATABASE /path/to/backup.dump`; point the app at it after verification. Do not overwrite the live database without a recovery plan.
 

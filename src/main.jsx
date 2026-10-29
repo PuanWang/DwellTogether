@@ -651,7 +651,13 @@ function App() {
               afterChange={refresh}
             />
           )}
-          {page === "chat" && <Chat api={api} user={user} />}
+          {page === "chat" && (
+            <Chat
+              key={`${user.id}:${user.household_id}`}
+              api={api}
+              user={user}
+            />
+          )}
           {page === "notifications" && <Notifications api={api} />}
           {page === "chores" && (
             <Schedules
@@ -1225,7 +1231,14 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
     </p>
   );
   if (modal.type === "comments")
-    return <Chat api={api} user={user} chore={modal.item} />;
+    return (
+      <Chat
+        key={`${user.id}:${user.household_id}:${modal.item.id}`}
+        api={api}
+        user={user}
+        chore={modal.item}
+      />
+    );
   if (modal.type === "delete")
     return (
       <div className="modal-body">

@@ -47,12 +47,13 @@ No rerouting through third parties. Accepted debts/payments between the same pai
 
 - `GET /notifications?before=id`: 50 newest `{items,hasMore,unread}`, household labels and structured translatable event data.
 - `POST /notifications/read {id?}`: own notification or all own notifications. Does not remove audit/financial history.
-- `GET /messages?chore_id=id&before=id`: household chat when no chore specified; completed-chore thread otherwise. Page of 50 in ascending display order, `{items,hasMore}`. Before cursor returns older messages. Reopened chore threads remain readable.
-- `POST /messages {body,anonymous?,chore_id?}`: 1–1000 Unicode code points after trimming. Comments can be added only to completed, nondeleted chores. No limit on total comment count. Twenty posts/reports per minute per user. Muted users cannot post.
+- `GET /messages?chore_id=id&before=id` (or `&after=id`): household chat when no chore specified; completed-chore thread otherwise. Page of 50 in ascending display order, `{items,hasMore}`. Before cursor returns older messages. The mutually exclusive `after` cursor (including 0) returns up to 50 newer messages in ascending order; continue from the last returned ID while `hasMore` is true. Reopened chore threads remain readable.
+- `POST /messages {body,anonymous?,chore_id?,client_id?}`: 1–1000 Unicode code points after trimming. Comments can be added only to completed, nondeleted chores. No limit on total comment count. Twenty posts/reports per minute per user. Muted users cannot post. An optional UUID `client_id`, unique per author, makes retries idempotent: identical content returns the original ID; reuse with different content or conversation returns 409.
+- `GET /chat/events`: authenticated same-origin SSE stream shared by chat/comments and badges in each browser tab. `ready` requests a full resync, `changed` carries only `{kind: "insert"|"update", chore_id}`, and `revoked` closes a no-longer-authorized stream. Commit-time PostgreSQL LISTEN/NOTIFY reaches every app instance. Session expiry, account status and current household membership are checked before every event and on 25-second heartbeats. No author identity or message body travels on the stream. Reconnect/return-to-tab resync also picks up moderation changes missed offline. No event replay cursor is required.
 - `GET /chat/unread?after=id`: count/latest incoming household chat messages after local last-seen ID.
 - `POST /messages/:id/report {reason}`: current household only, reason ≤500 characters, one report per reporter/message. Immutable body snapshot; admin notification.
 
-Ordinary responses never include anonymous author IDs/names, even when the viewer is an admin; `mine` only identifies the viewer's own post. Hidden bodies are omitted. Text is React-escaped. HTTPS URLs are clickable with no referrer and no opener; external images are not fetched or embedded automatically. Chat polls every 5 seconds; notifications/ledger every 10 seconds while visible. Chat last-seen is per user/household in local storage; notifications are persistent per user in PostgreSQL.
+Ordinary responses never include anonymous author IDs/names, even when the viewer is an admin; `mine` only identifies the viewer's own post. Hidden bodies are omitted. Text is React-escaped. HTTPS URLs are clickable with no referrer and no opener; external images are not fetched or embedded automatically. Chat uses SSE invalidations and incremental HTTP fetches; notifications/ledger poll every 10 seconds while visible. Chat last-seen is per user/household in local storage; notifications are persistent per user in PostgreSQL.
 
 ## Administrator
 
@@ -78,3 +79,7 @@ All routes below require an active administrator with no temporary-password rest
 - `POST /admin/users/:id/mute {hours,reason}`: 0–168 hours; zero unmutes; notify user.
 - `GET /admin/finance?household_id=id`: full ledger and events for review.
 - `POST /admin/finance/expenses/:id/void {reason,current_password}` or `/repayments/:id/void`: void once, recalculate balances, notify parties and preserve before-state in financial history. Never delete the underlying record.
+
+### Chat proxy configuration
+
+SSE responses set `X-Accel-Buffering: no` and `Cache-Control: no-cache, no-store, no-transform`. Keep `/api/` uncached in reverse proxies/CDNs; do not buffer or transform the event stream. Heartbeats every 25 seconds keep the connection active through nginx’s default 60-second upstream read timeout. No WebSocket upgrade configuration is needed. Each server instance reserves one PostgreSQL connection for LISTEN; browser connections do not hold database connections.

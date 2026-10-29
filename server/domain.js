@@ -907,7 +907,13 @@ export function domainRouter(pool) {
   r.get("/messages", async (req, res) => {
     const u = await active(pool, req.user.id),
       chore = req.query.chore_id ? id(req.query.chore_id) : null,
-      before = req.query.before ? id(req.query.before) : 2147483647;
+      before = req.query.before ? id(req.query.before) : 2147483647,
+      after = req.query.after === undefined ? null : Number(req.query.after);
+    if (
+      after !== null &&
+      (!Number.isSafeInteger(after) || after < 0 || req.query.before)
+    )
+      throw fail("Invalid record.");
     if (chore) {
       const exists = await pool.query(
         "SELECT id FROM chores WHERE id=$1 AND household_id=$2",
@@ -916,10 +922,17 @@ export function domainRouter(pool) {
       if (!exists.rowCount) throw fail("Chore not found.", 404);
     }
     const { rows } = await pool.query(
-      "SELECT m.id,m.chore_id,CASE WHEN m.hidden_at IS NULL THEN m.body ELSE '' END AS body,m.anonymous,m.created_at,m.hidden_at,CASE WHEN m.anonymous THEN NULL ELSE m.author_id END AS author_id,CASE WHEN m.anonymous THEN NULL ELSE u.name END AS author_name,m.author_id=$4 AS mine FROM messages m JOIN users u ON u.id=m.author_id WHERE m.household_id=$1 AND m.chore_id IS NOT DISTINCT FROM $2 AND m.id<$3 ORDER BY m.id DESC LIMIT 51",
-      [u.household_id, chore, before, u.id],
+      "SELECT m.id,m.chore_id,CASE WHEN m.hidden_at IS NULL THEN m.body ELSE '' END AS body,m.anonymous,m.created_at,m.hidden_at,CASE WHEN m.anonymous THEN NULL ELSE m.author_id END AS author_id,CASE WHEN m.anonymous THEN NULL ELSE u.name END AS author_name,m.author_id=$4 AS mine FROM messages m JOIN users u ON u.id=m.author_id WHERE m.household_id=$1 AND m.chore_id IS NOT DISTINCT FROM $2 AND " +
+        (after === null
+          ? "m.id<$3 ORDER BY m.id DESC"
+          : "m.id>$3 ORDER BY m.id ASC") +
+        " LIMIT 51",
+      [u.household_id, chore, after ?? before, u.id],
     );
-    res.json({ items: rows.slice(0, 50).reverse(), hasMore: rows.length > 50 });
+    res.json({
+      items: after === null ? rows.slice(0, 50).reverse() : rows.slice(0, 50),
+      hasMore: rows.length > 50,
+    });
   });
   r.post("/messages", speechLimit, async (req, res) =>
     res.status(201).json(
@@ -927,6 +940,15 @@ export function domainRouter(pool) {
         const u = await active(c, req.user.id);
         if (u.muted_until && new Date(u.muted_until) > new Date())
           throw fail("Your posting access is temporarily restricted.", 403);
+        const clientId = req.body.client_id ?? null;
+        if (
+          clientId !== null &&
+          (typeof clientId !== "string" ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+              clientId,
+            ))
+        )
+          throw fail("Invalid record.");
         const body = text(req.body.body, 1000),
           chore = req.body.chore_id ? id(req.body.chore_id) : null;
         if (chore) {
@@ -944,11 +966,32 @@ export function domainRouter(pool) {
           typeof req.body.anonymous !== "boolean"
         )
           throw fail("Invalid record.");
+        if (clientId) {
+          const {
+            rows: [existing],
+          } = await c.query(
+            "SELECT * FROM messages WHERE author_id=$1 AND client_id=$2",
+            [u.id, clientId],
+          );
+          if (existing) {
+            if (
+              existing.household_id !== u.household_id ||
+              existing.chore_id !== chore ||
+              existing.body !== body ||
+              existing.anonymous !== !!req.body.anonymous
+            )
+              throw fail(
+                "This message has already been sent with different content.",
+                409,
+              );
+            return { id: existing.id };
+          }
+        }
         const {
           rows: [m],
         } = await c.query(
-          "INSERT INTO messages(household_id,author_id,chore_id,body,anonymous) VALUES($1,$2,$3,$4,$5) RETURNING id",
-          [u.household_id, u.id, chore, body, !!req.body.anonymous],
+          "INSERT INTO messages(household_id,author_id,chore_id,body,anonymous,client_id) VALUES($1,$2,$3,$4,$5,$6) RETURNING id",
+          [u.household_id, u.id, chore, body, !!req.body.anonymous, clientId],
         );
         return m;
       }),

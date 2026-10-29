@@ -1,4 +1,5 @@
 import express from "express";
+import { createChatEvents } from "./chat-events.js";
 import { domainRouter, generate, tx } from "./domain.js";
 import { adminRouter } from "./admin.js";
 import { normalizeEmail, checkRegistration } from "./registration.js";
@@ -267,6 +268,8 @@ app.use("/api", (req, res, next) => {
     throw fail("Change your temporary password before continuing.", 403);
   next();
 });
+const chatEvents = await createChatEvents(pool);
+app.get("/api/chat/events", chatEvents.handler);
 app.use("/api", domainRouter(pool));
 app.use("/api", (req, res) =>
   res.status(404).json({ error: "Endpoint not found." }),
@@ -294,6 +297,7 @@ const recurringTimer = setInterval(
 );
 recurringTimer.unref();
 for (const signal of ["SIGTERM", "SIGINT"])
-  process.on(signal, () =>
-    server.close(() => pool.end().then(() => process.exit(0))),
-  );
+  process.on(signal, () => {
+    chatEvents.close();
+    server.close(() => pool.end().then(() => process.exit(0)));
+  });

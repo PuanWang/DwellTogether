@@ -21,3 +21,19 @@ CREATE INDEX IF NOT EXISTS repayments_household ON repayments(household_id);
 CREATE INDEX IF NOT EXISTS messages_household ON messages(household_id,id);
 CREATE INDEX IF NOT EXISTS notifications_user ON notifications(user_id,id);
 CREATE INDEX IF NOT EXISTS membership_history ON memberships(household_id,user_id);
+
+-- Optional client-generated idempotency keys preserve compatibility with older clients.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS client_id UUID;
+CREATE UNIQUE INDEX IF NOT EXISTS messages_client_id ON messages(author_id,client_id);
+CREATE INDEX IF NOT EXISTS messages_conversation ON messages(household_id,chore_id,id);
+CREATE OR REPLACE FUNCTION notify_chat_change() RETURNS trigger AS $$
+BEGIN
+  PERFORM pg_notify('dwell_chat', json_build_object(
+    'household_id',NEW.household_id,'chore_id',NEW.chore_id,
+    'kind',CASE WHEN TG_OP='INSERT' THEN 'insert' ELSE 'update' END
+  )::text);
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+CREATE OR REPLACE TRIGGER messages_changed AFTER INSERT OR UPDATE ON messages
+FOR EACH ROW EXECUTE FUNCTION notify_chat_change();

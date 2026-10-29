@@ -604,5 +604,12 @@
   "Nothing is waiting for your confirmation.": "目前没有等待你确认的事项。",
   "No expenses to show.": "暂无相关费用。",
   "No payments to show.": "暂无相关还款。",
-  "How balances work": "账目如何计算"
+  "How balances work": "账目如何计算",
+  "Live updates": "实时更新中",
+  "Connecting… Messages will sync automatically.": "正在连接… 消息会自动同步。",
+  "New messages · Back to latest": "有新消息 · 返回最新记录",
+  "This message has already been sent with different content.": "该消息已发送，重试内容不一致。",
+  "Chat is reconnecting.": "聊天正在重新连接。",
+  "Too many open chat connections.": "打开的聊天连接过多。",
+  "Could not confirm delivery. Your draft is saved; retry safely.": "暂时无法确认发送结果。草稿已保留，可安全重试。"
 }
