@@ -10,7 +10,7 @@ Live: https://dwelltogether.bloomintoyou.org
 - Signup controls, sessions, account management, admin-created users with mandatory temporary-password change.
 - Single-use invitations with configurable expiry, revocation, redemption history and join notifications.
 - Leave a household without losing personal settlement history; revoke invites and release unfinished chores.
-- One-off and recurring chores (1–52 weeks), occurrence-specific comments, future schedule edits, pause/resume, completion/reopen and household notifications.
+- One-off and recurring chores (1–365 days or 1–52 weeks), occurrence-specific comments, future schedule edits, pause/resume, completion/reopen and household notifications.
 - Household text chat and completed-chore comments, optional anonymity, HTTPS links, 1000 Unicode-character limit, unread counts and reports. Administrators can inspect identities, hide content, review reports and mute accounts.
 - Self-paid shared expenses, exact equal/custom split preview, independent participant acceptance/rejection, withdrawal of pending shares.
 - Direct pairwise debts, partial external payment records and recipient confirmation; pending payment reservations prevent overpayment.
@@ -116,3 +116,5 @@ Administrators can close/anonymize accounts and archive households after reviewi
 From **Admin panel → Community, finance & create user**, administrators can create ordinary accounts, inspect all household chats/comments (including original anonymous identities), review reports, hide messages, mute/unmute users and inspect/void financial records. Accesses to identity/report/financial review screens are audited. Each record void requires a reason and current administrator password. Regular account/profile/password controls and registration settings remain in `/admin`.
 
 The interface explains anonymity to members before they post. Report reasons and original message snapshots are retained. Closing an account removes its login credentials and profile email/name, but does not scrub user-authored text or audit evidence. See [API contracts](docs/API.md) and [verification](docs/VERIFICATION.md).
+
+Recurring chores support intervals of 1–365 days or 1–52 weeks. Choose the repeat unit when creating a chore or editing its future schedule; an interval of 0 creates a one-time chore. Existing weekly schedules retain their intervals when the server applies the idempotent schema update on startup.

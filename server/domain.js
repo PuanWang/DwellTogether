@@ -182,17 +182,43 @@ export async function generate(c) {
           title: s.title,
           date: due,
         });
-      due = new Date(
-        Date.parse(due + "T12:00:00Z") + s.every_weeks * 7 * 86400000,
-      )
-        .toISOString()
-        .slice(0, 10);
+      due = nextOccurrence(due, s.every_days ?? s.every_weeks * 7);
     }
     await c.query("UPDATE chore_series SET next_due=$1 WHERE id=$2", [
       due,
       s.id,
     ]);
   }
+}
+function recurrence(body, allowOnce = false) {
+  const days = body.every_days != null;
+  if (days && body.every_weeks != null)
+    throw fail("Choose either days or weeks for the repeat interval.");
+  const value = days ? body.every_days : body.every_weeks;
+  const interval = Number(value ?? (allowOnce ? 0 : NaN));
+  const max = days ? 365 : 52;
+  if (
+    (value != null && !["string", "number"].includes(typeof value)) ||
+    (typeof value === "string" && !value.trim()) ||
+    !Number.isInteger(interval) ||
+    interval < (allowOnce ? 0 : 1) ||
+    interval > max
+  )
+    throw fail(
+      days
+        ? "Repeat interval must be 1 to 365 days."
+        : "Repeat interval must be 1 to 52 weeks.",
+    );
+  return {
+    weeks: days ? null : interval,
+    days: days ? interval : null,
+    duration: days ? interval : interval * 7,
+  };
+}
+function nextOccurrence(due, days) {
+  return new Date(Date.parse(due + "T12:00:00Z") + days * 86400000)
+    .toISOString()
+    .slice(0, 10);
 }
 function dueDate(v) {
   if (
@@ -483,21 +509,20 @@ export function domainRouter(pool) {
         const u = await active(c, req.user.id),
           values = await choreBody(c, req.body, u.household_id);
         let sid = null;
-        const weeks = Number(req.body.every_weeks || 0);
-        if (!Number.isInteger(weeks) || weeks < 0 || weeks > 52)
-          throw fail("Repeat interval must be 1 to 52 weeks.");
-        if (weeks) {
-          if (!Number.isInteger(weeks) || weeks < 1 || weeks > 52)
-            throw fail("Repeat interval must be 1 to 52 weeks.");
-          const next = new Date(
-            Date.parse(values[3] + "T12:00:00Z") + weeks * 7 * 86400000,
-          )
-            .toISOString()
-            .slice(0, 10);
+        const repeat = recurrence(req.body, true);
+        if (repeat.duration) {
+          const next = nextOccurrence(values[3], repeat.duration);
           sid = (
             await c.query(
-              "INSERT INTO chore_series(household_id,title,notes,assignee_id,every_weeks,next_due,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id",
-              [u.household_id, ...values.slice(0, 3), weeks, next, u.id],
+              "INSERT INTO chore_series(household_id,title,notes,assignee_id,every_weeks,every_days,next_due,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
+              [
+                u.household_id,
+                ...values.slice(0, 3),
+                repeat.weeks,
+                repeat.days,
+                next,
+                u.id,
+              ],
             )
           ).rows[0].id;
         }
@@ -571,17 +596,18 @@ export function domainRouter(pool) {
             [...values, cid],
           );
           if (req.body.scope === "future" && old.series_id) {
-            const weeks = Number(req.body.every_weeks);
-            if (!Number.isInteger(weeks) || weeks < 1 || weeks > 52)
-              throw fail("Repeat interval must be 1 to 52 weeks.");
-            const next = new Date(
-              Date.parse(values[3] + "T12:00:00Z") + weeks * 7 * 86400000,
-            )
-              .toISOString()
-              .slice(0, 10);
+            const repeat = recurrence(req.body);
+            const next = nextOccurrence(values[3], repeat.duration);
             await c.query(
-              "UPDATE chore_series SET title=$1,notes=$2,assignee_id=$3,every_weeks=$4,next_due=$5,active=$6 WHERE id=$7",
-              [...values.slice(0, 3), weeks, next, !!values[2], old.series_id],
+              "UPDATE chore_series SET title=$1,notes=$2,assignee_id=$3,every_weeks=$4,every_days=$5,next_due=$6,active=$7 WHERE id=$8",
+              [
+                ...values.slice(0, 3),
+                repeat.weeks,
+                repeat.days,
+                next,
+                !!values[2],
+                old.series_id,
+              ],
             );
           }
         }
@@ -634,12 +660,10 @@ export function domainRouter(pool) {
           { ...req.body, due_date: req.body.next_due },
           u.household_id,
         );
-        const weeks = Number(req.body.every_weeks);
-        if (!Number.isInteger(weeks) || weeks < 1 || weeks > 52)
-          throw fail("Repeat interval must be 1 to 52 weeks.");
+        const repeat = recurrence(req.body);
         await c.query(
-          "UPDATE chore_series SET title=$1,notes=$2,assignee_id=$3,next_due=$4,every_weeks=$5,active=CASE WHEN $3::integer IS NULL THEN false ELSE active END WHERE id=$6",
-          [...values, weeks, sid],
+          "UPDATE chore_series SET title=$1,notes=$2,assignee_id=$3,next_due=$4,every_weeks=$5,every_days=$6,active=CASE WHEN $3::integer IS NULL THEN false ELSE active END WHERE id=$7",
+          [...values, repeat.weeks, repeat.days, sid],
         );
       } else {
         if (typeof req.body.active !== "boolean") throw fail("Invalid record.");

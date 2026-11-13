@@ -37,3 +37,13 @@ END;
 $$ LANGUAGE plpgsql;
 CREATE OR REPLACE TRIGGER messages_changed AFTER INSERT OR UPDATE ON messages
 FOR EACH ROW EXECUTE FUNCTION notify_chat_change();
+
+-- Preserve existing weekly schedules while allowing an interval in days.
+ALTER TABLE chore_series ADD COLUMN IF NOT EXISTS every_days INTEGER CHECK(every_days BETWEEN 1 AND 365);
+ALTER TABLE chore_series ALTER COLUMN every_weeks DROP NOT NULL;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='chore_series'::regclass AND conname='chore_series_repeat_unit') THEN
+    ALTER TABLE chore_series ADD CONSTRAINT chore_series_repeat_unit
+      CHECK ((every_weeks IS NOT NULL) <> (every_days IS NOT NULL));
+  END IF;
+END $$;

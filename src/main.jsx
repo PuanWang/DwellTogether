@@ -1,3 +1,4 @@
+import RecurrenceFields from "./RecurrenceFields.jsx";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -1396,20 +1397,10 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
           </Field>
         </div>
         {(!c || c.series_id) && (
-          <Field label={t("Repeat every (weeks; 0 = once)")}>
-            <input
-              name="every_weeks"
-              type="number"
-              min={c?.series_id ? 1 : 0}
-              max={52}
-              defaultValue={
-                c?.series_id
-                  ? data.series.find((s) => s.id === c.series_id)?.every_weeks
-                  : 0
-              }
-              required
-            />
-          </Field>
+          <RecurrenceFields
+            series={data.series.find((s) => s.id === c?.series_id)}
+            allowOnce={!c}
+          />
         )}
         {c?.series_id && (
           <Field label={t("Apply changes to")}>

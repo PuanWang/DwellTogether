@@ -611,5 +611,13 @@
   "This message has already been sent with different content.": "该消息已发送，重试内容不一致。",
   "Chat is reconnecting.": "聊天正在重新连接。",
   "Too many open chat connections.": "打开的聊天连接过多。",
-  "Could not confirm delivery. Your draft is saved; retry safely.": "暂时无法确认发送结果。草稿已保留，可安全重试。"
+  "Could not confirm delivery. Your draft is saved; retry safely.": "暂时无法确认发送结果。草稿已保留，可安全重试。",
+  "Repeat unit": "重复单位",
+  "Days": "天",
+  "Weeks": "周",
+  "Every {0} days": "每 {0} 天",
+  "Repeat every (days; 0 = once)": "重复间隔（天；0 表示仅一次）",
+  "Repeat every (days)": "重复间隔（天）",
+  "Repeat interval must be 1 to 365 days.": "重复间隔必须为 1 至 365 天。",
+  "Choose either days or weeks for the repeat interval.": "重复间隔只能选择天或周其中一种单位。"
 }

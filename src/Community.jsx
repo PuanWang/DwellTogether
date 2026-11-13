@@ -1,3 +1,4 @@
+import RecurrenceFields from "./RecurrenceFields.jsx";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   MessageCircle,
@@ -729,8 +730,10 @@ export function Schedules({ api, series, after, members }) {
         <article className="v2-record" key={s.id}>
           <strong>{s.title}</strong>
           <p>
-            {t("Every {0} weeks", [s.every_weeks])} · {t("Next due")}:{" "}
-            {String(s.next_due).slice(0, 10)} ·{" "}
+            {s.every_days != null
+              ? t("Every {0} days", [s.every_days])
+              : t("Every {0} weeks", [s.every_weeks])}{" "}
+            · {t("Next due")}: {String(s.next_due).slice(0, 10)} ·{" "}
             {t(s.active ? "Active" : "Paused")}
           </p>
           <details>
@@ -775,14 +778,9 @@ export function Schedules({ api, series, after, members }) {
                 defaultValue={String(s.next_due).slice(0, 10)}
                 required
               />
-              <Input
-                label="Repeat every (weeks)"
-                type="number"
-                name="every_weeks"
-                min={1}
-                max={52}
-                defaultValue={s.every_weeks}
-                required
+              <RecurrenceFields
+                key={`${s.every_days}:${s.every_weeks}`}
+                series={s}
               />
             </Action>
           </details>

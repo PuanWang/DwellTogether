@@ -415,6 +415,147 @@ test("v2 transactional workflows, isolation, moderation, recurrence and retained
       },
     );
     await t.test(
+      "daily recurrence, unit changes, validation and generation",
+      async () => {
+        const body = {
+          title: "Water plants",
+          assignee_id: A.id,
+          due_date: "2096-02-28",
+        };
+        const daily = await a(
+          "/chores",
+          "POST",
+          { ...body, every_days: 2 },
+          201,
+        );
+        const readSeries = async () =>
+          (
+            await pool.query(
+              "SELECT *,next_due::text FROM chore_series WHERE id=$1",
+              [daily.series_id],
+            )
+          ).rows[0];
+        let schedule = await readSeries();
+        assert.equal(schedule.every_days, 2);
+        assert.equal(schedule.every_weeks, null);
+        assert.equal(schedule.next_due, "2096-03-01");
+        for (const every_days of [-1, 1.5, 366, "abc", "", true]) {
+          await a("/chores", "POST", { ...body, every_days }, 400);
+          await a(
+            "/series/" + daily.series_id,
+            "PATCH",
+            {
+              ...body,
+              next_due: body.due_date,
+              every_days,
+            },
+            400,
+          );
+        }
+        await a(
+          "/chores",
+          "POST",
+          { ...body, every_days: 2, every_weeks: 1 },
+          400,
+        );
+        const once = await a(
+          "/chores",
+          "POST",
+          { ...body, every_days: 0 },
+          201,
+        );
+        assert.equal(once.series_id, null);
+        await a(
+          "/chores/" + daily.id,
+          "PATCH",
+          {
+            ...body,
+            scope: "future",
+            every_days: 0,
+          },
+          400,
+        );
+        await a(
+          "/series/" + daily.series_id,
+          "PATCH",
+          {
+            ...body,
+            next_due: body.due_date,
+            every_days: 0,
+          },
+          400,
+        );
+        await a("/chores/" + daily.id, "PATCH", {
+          ...body,
+          scope: "this",
+          every_weeks: 3,
+        });
+        assert.equal((await readSeries()).every_days, 2);
+        await a("/chores/" + daily.id, "PATCH", {
+          ...body,
+          scope: "future",
+          every_weeks: 3,
+        });
+        schedule = await readSeries();
+        assert.equal(schedule.every_days, null);
+        assert.equal(schedule.every_weeks, 3);
+        assert.equal(schedule.next_due, "2096-03-20");
+        await a("/chores/" + daily.id, "PATCH", {
+          ...body,
+          scope: "future",
+          every_days: 1,
+        });
+        assert.equal((await readSeries()).next_due, "2096-02-29");
+        await a("/series/" + daily.series_id, "PATCH", {
+          ...body,
+          next_due: "2096-12-31",
+          every_weeks: 2,
+        });
+        assert.equal((await readSeries()).every_days, null);
+        await a("/series/" + daily.series_id, "PATCH", {
+          ...body,
+          next_due: "2096-12-31",
+          every_days: 3,
+        });
+        schedule = await readSeries();
+        assert.equal(schedule.every_days, 3);
+        assert.equal(schedule.every_weeks, null);
+        assert.equal(schedule.next_due, "2096-12-31");
+        const {
+          rows: [dates],
+        } = await pool.query(
+          "SELECT ((now() AT TIME ZONE 'America/Chicago')::date-6)::text AS start, ((now() AT TIME ZONE 'America/Chicago')::date+3)::text AS next",
+        );
+        await pool.query("UPDATE chore_series SET next_due=$1 WHERE id=$2", [
+          dates.start,
+          daily.series_id,
+        ]);
+        await a("/series/" + daily.series_id, "PATCH", { active: false });
+        await tx(pool, generate);
+        assert.equal((await readSeries()).next_due, dates.start);
+        await a("/series/" + daily.series_id, "PATCH", { active: true });
+        await tx(pool, generate);
+        await tx(pool, generate);
+        const instances = (
+          await pool.query(
+            "SELECT occurrence_date::text FROM chores WHERE series_id=$1 AND id<>$2 ORDER BY occurrence_date",
+            [daily.series_id, daily.id],
+          )
+        ).rows;
+        assert.equal(instances.length, 3);
+        assert.equal(instances[0].occurrence_date, dates.start);
+        for (let i = 1; i < instances.length; i++)
+          assert.equal(
+            Date.parse(instances[i].occurrence_date) -
+              Date.parse(instances[i - 1].occurrence_date),
+            3 * 86400000,
+          );
+        assert.equal((await readSeries()).next_due, dates.next);
+        await a("/chores/" + daily.id + "?scope=future", "DELETE");
+        assert.equal((await readSeries()).active, false);
+      },
+    );
+    await t.test(
       "leave with debt, invalidated invitation, private settlement access and household archive",
       async () => {
         const invite = await b("/invitations", "POST", { hours: 24 }, 201);
