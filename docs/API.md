@@ -22,14 +22,16 @@ Base: `/api`. JSON bodies, `Content-Type: application/json`, `X-Dwell-Request: 1
 
 ## Chores
 
-- `POST /chores {title,notes?,assignee_id?,due_date,every_weeks?,every_days?}`: send one interval unit: 1–52 weeks or 1–365 days. An interval of 0 or both fields omitted means one-off.
+- `POST /chores {title,notes?,assignee_id?,due_date,every_weeks?,every_days?,assignment_mode?}`: send one interval unit: 1–52 weeks or 1–365 days. An interval of 0 or both fields omitted means one-off.
 - `PATCH /chores/:id {completed:boolean}`: complete or reopen.
-- `PATCH /chores/:id {title,notes?,assignee_id?,due_date,scope?,every_weeks?,every_days?}`: `scope=future` also changes the recurring template and sets its next date to this occurrence's new date plus interval. Otherwise only this occurrence changes.
+- `PATCH /chores/:id {title,notes?,assignee_id?,due_date,scope?,every_weeks?,every_days?,assignment_mode?}`: `scope=future` also changes the recurring template and sets its next date to this occurrence's new date plus interval. Otherwise only this occurrence changes.
 - `DELETE /chores/:id?scope=future`: soft removal; optional scope pauses the series. Stored comments and history remain.
 - `PATCH /series/:id {active:boolean}`: pause/resume; resuming requires a current assignee.
-- `PATCH /series/:id {title,notes?,assignee_id?,next_due,every_weeks?,every_days?}`: edit future generation, including reassignment after a member leaves. Missing assignee pauses schedule. Resume separately.
+- `PATCH /series/:id {title,notes?,assignee_id?,next_due,every_weeks?,every_days?,assignment_mode?}`: edit future generation, including reassignment after a member leaves. Missing assignee pauses schedule. Resume separately.
 
 Recurring schedule updates require exactly one positive interval (`every_weeks` or `every_days`); supplying both is rejected. Series responses include both fields, with the unused unit set to `null`. Existing weekly requests remain supported.
+
+`assignment_mode` is `fixed` (default for new chores and existing records) or `rotation`; omitted on edits preserves the saved mode. Rotation requires a positive repeat interval and an enabled household assignee. The first chore belongs to the selected assignee. The series `assignee_id` stores the next turn: generation rotates across current, nondeleted, enabled household members in ascending user ID order, wrapping at the end, and advances only after inserting a new occurrence. Joining members participate automatically; unavailable members are skipped. No available members pauses the series; resume selects the next available member. A member leaving only pauses fixed schedules assigned to them; rotating schedules continue with the successor if available. Completion/reopening and `scope=this` edits do not change the saved turn. A `scope=future` chore edit starts the future rotation after that occurrence's selected assignee; a series edit selects the next occurrence's assignee directly. Previously generated occurrences are not reassigned by rotation edits.
 
 All current members may coordinate chores. Each mutation generates household notifications. Each recurring occurrence has its own completion and comments. The worker runs every minute and on household refresh, advances from scheduled dates rather than completion dates, and uses the household's `America/Chicago` time zone. Unique `(series_id,occurrence_date)` prevents duplicate generation; due occurrences missed during downtime are caught up. Historical occurrences are not rewritten by template edits.
 

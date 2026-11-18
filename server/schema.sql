@@ -47,3 +47,8 @@ DO $$ BEGIN
       CHECK ((every_weeks IS NOT NULL) <> (every_days IS NOT NULL));
   END IF;
 END $$;
+
+-- Existing schedules keep a fixed assignee. In rotation mode assignee_id is
+-- the next turn; generated occurrences retain their individual assignees.
+ALTER TABLE chore_series ADD COLUMN IF NOT EXISTS assignment_mode TEXT NOT NULL DEFAULT 'fixed'
+  CHECK(assignment_mode IN ('fixed','rotation'));

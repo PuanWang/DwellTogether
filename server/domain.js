@@ -93,8 +93,14 @@ export async function leave(c, u) {
     [hid, u.id],
   );
   await c.query(
-    "UPDATE chore_series SET active=false,assignee_id=NULL WHERE household_id=$1 AND assignee_id=$2",
+    "UPDATE chore_series SET active=false,assignee_id=NULL WHERE household_id=$1 AND assignee_id=$2 AND assignment_mode='fixed'",
     [hid, u.id],
+  );
+  const rotation = await rotationMembers(c, hid);
+  const next = rotationTurn(rotation, u.id, true);
+  await c.query(
+    "UPDATE chore_series SET assignee_id=$3,active=active AND $3::integer IS NOT NULL WHERE household_id=$1 AND assignee_id=$2 AND assignment_mode='rotation'",
+    [hid, u.id, next],
   );
   await notify(c, hid, "member.left", { name: u.name });
   const count = (
@@ -118,7 +124,7 @@ export async function ledger(c, hid) {
   ).rows;
   const members = (
     await c.query(
-      "SELECT DISTINCT u.id,u.name,u.household_id=$1 AS active,u.deleted_at IS NOT NULL AS deleted FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.household_id=$1 ORDER BY u.id",
+      "SELECT DISTINCT u.id,u.name,u.household_id=$1 AS active,u.deleted_at IS NOT NULL AS deleted,u.disabled FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.household_id=$1 ORDER BY u.id",
       [hid],
     )
   ).rows;
@@ -152,6 +158,38 @@ export async function ledger(c, hid) {
     }));
   return { expenses, repayments, members, balances, transfers };
 }
+
+function assignmentMode(body, previous = "fixed") {
+  const mode = body.assignment_mode ?? previous;
+  if (!["fixed", "rotation"].includes(mode))
+    throw fail("Choose a valid assignment mode.");
+  return mode;
+}
+
+async function rotationMembers(c, householdId) {
+  return (
+    await c.query(
+      "SELECT id FROM users WHERE household_id=$1 AND deleted_at IS NULL AND NOT disabled ORDER BY id",
+      [householdId],
+    )
+  ).rows.map((m) => m.id);
+}
+
+// The stored assignee is the next turn. If they leave or are disabled, start
+// with their successor in the stable member order, wrapping at the end.
+function rotationTurn(members, assignee, advance = false) {
+  if (!members.length) return null;
+  if (!advance && members.includes(assignee)) return assignee;
+  return members.find((id) => id > assignee) ?? members[0];
+}
+
+async function validateRotation(c, householdId, assignee) {
+  const members = await rotationMembers(c, householdId);
+  if (!members.includes(assignee))
+    throw fail("Choose an active roommate to start the rotation.");
+  return members;
+}
+
 export async function generate(c) {
   const series = (
     await c.query(
@@ -160,6 +198,20 @@ export async function generate(c) {
   ).rows;
   for (const s of series) {
     let due = s.next_due;
+    const rotation =
+      s.assignment_mode === "rotation"
+        ? await rotationMembers(c, s.household_id)
+        : null;
+    let assignee = rotation
+      ? rotationTurn(rotation, s.assignee_id)
+      : s.assignee_id;
+    if (rotation && !assignee) {
+      await c.query(
+        "UPDATE chore_series SET active=false,assignee_id=NULL WHERE id=$1",
+        [s.id],
+      );
+      continue;
+    }
     const today = new Intl.DateTimeFormat("en-CA", {
       timeZone: s.timezone,
     }).format(new Date());
@@ -167,27 +219,21 @@ export async function generate(c) {
     while (due <= today && n++ < 500) {
       const r = await c.query(
         "INSERT INTO chores(household_id,title,notes,assignee_id,due_date,created_by,series_id,occurrence_date) VALUES($1,$2,$3,$4,$5,$6,$7,$5) ON CONFLICT(series_id,occurrence_date) DO NOTHING RETURNING id",
-        [
-          s.household_id,
-          s.title,
-          s.notes,
-          s.assignee_id,
-          due,
-          s.created_by,
-          s.id,
-        ],
+        [s.household_id, s.title, s.notes, assignee, due, s.created_by, s.id],
       );
-      if (r.rowCount)
+      if (r.rowCount) {
         await notify(c, s.household_id, "chore.recurring", {
           title: s.title,
           date: due,
         });
+        if (rotation) assignee = rotationTurn(rotation, assignee, true);
+      }
       due = nextOccurrence(due, s.every_days ?? s.every_weeks * 7);
     }
-    await c.query("UPDATE chore_series SET next_due=$1 WHERE id=$2", [
-      due,
-      s.id,
-    ]);
+    await c.query(
+      "UPDATE chore_series SET next_due=$1,assignee_id=$3 WHERE id=$2",
+      [due, s.id, assignee],
+    );
   }
 }
 function recurrence(body, allowOnce = false) {
@@ -510,18 +556,28 @@ export function domainRouter(pool) {
           values = await choreBody(c, req.body, u.household_id);
         let sid = null;
         const repeat = recurrence(req.body, true);
+        const mode = assignmentMode(req.body);
+        let nextAssignee = values[2];
+        if (mode === "rotation") {
+          if (!repeat.duration)
+            throw fail("Rotation requires a recurring chore.");
+          const members = await validateRotation(c, u.household_id, values[2]);
+          nextAssignee = rotationTurn(members, values[2], true);
+        }
         if (repeat.duration) {
           const next = nextOccurrence(values[3], repeat.duration);
           sid = (
             await c.query(
-              "INSERT INTO chore_series(household_id,title,notes,assignee_id,every_weeks,every_days,next_due,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
+              "INSERT INTO chore_series(household_id,title,notes,assignee_id,every_weeks,every_days,next_due,created_by,assignment_mode) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
               [
                 u.household_id,
-                ...values.slice(0, 3),
+                ...values.slice(0, 2),
+                nextAssignee,
                 repeat.weeks,
                 repeat.days,
                 next,
                 u.id,
+                mode,
               ],
             )
           ).rows[0].id;
@@ -596,17 +652,34 @@ export function domainRouter(pool) {
             [...values, cid],
           );
           if (req.body.scope === "future" && old.series_id) {
+            const {
+              rows: [series],
+            } = await c.query("SELECT * FROM chore_series WHERE id=$1", [
+              old.series_id,
+            ]);
+            const mode = assignmentMode(req.body, series.assignment_mode);
+            let nextAssignee = values[2];
+            if (mode === "rotation") {
+              const members = await validateRotation(
+                c,
+                u.household_id,
+                values[2],
+              );
+              nextAssignee = rotationTurn(members, values[2], true);
+            }
             const repeat = recurrence(req.body);
             const next = nextOccurrence(values[3], repeat.duration);
             await c.query(
-              "UPDATE chore_series SET title=$1,notes=$2,assignee_id=$3,every_weeks=$4,every_days=$5,next_due=$6,active=$7 WHERE id=$8",
+              "UPDATE chore_series SET title=$1,notes=$2,assignee_id=$3,every_weeks=$4,every_days=$5,next_due=$6,active=$7,assignment_mode=$9 WHERE id=$8",
               [
-                ...values.slice(0, 3),
+                ...values.slice(0, 2),
+                nextAssignee,
                 repeat.weeks,
                 repeat.days,
                 next,
                 !!values[2],
                 old.series_id,
+                mode,
               ],
             );
           }
@@ -660,22 +733,31 @@ export function domainRouter(pool) {
           { ...req.body, due_date: req.body.next_due },
           u.household_id,
         );
+        const mode = assignmentMode(req.body, s.assignment_mode);
+        if (mode === "rotation")
+          await validateRotation(c, u.household_id, values[2]);
         const repeat = recurrence(req.body);
         await c.query(
-          "UPDATE chore_series SET title=$1,notes=$2,assignee_id=$3,next_due=$4,every_weeks=$5,every_days=$6,active=CASE WHEN $3::integer IS NULL THEN false ELSE active END WHERE id=$7",
-          [...values, repeat.weeks, repeat.days, sid],
+          "UPDATE chore_series SET title=$1,notes=$2,assignee_id=$3,next_due=$4,every_weeks=$5,every_days=$6,assignment_mode=$8,active=CASE WHEN $3::integer IS NULL THEN false ELSE active END WHERE id=$7",
+          [...values, repeat.weeks, repeat.days, sid, mode],
         );
       } else {
         if (typeof req.body.active !== "boolean") throw fail("Invalid record.");
         if (req.body.active) {
+          if (s.assignment_mode === "rotation") {
+            s.assignee_id = rotationTurn(
+              await rotationMembers(c, u.household_id),
+              s.assignee_id,
+            );
+          }
           if (!s.assignee_id)
             throw fail("Assign a member before resuming this schedule.");
           await member(c, u.household_id, s.assignee_id);
         }
-        await c.query("UPDATE chore_series SET active=$1 WHERE id=$2", [
-          req.body.active,
-          sid,
-        ]);
+        await c.query(
+          "UPDATE chore_series SET active=$1,assignee_id=$3 WHERE id=$2",
+          [req.body.active, sid, s.assignee_id],
+        );
       }
       await notify(c, u.household_id, "chore.schedule", {
         name: u.name,

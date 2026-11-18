@@ -1400,6 +1400,7 @@ function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
           <RecurrenceFields
             series={data.series.find((s) => s.id === c?.series_id)}
             allowOnce={!c}
+            members={data.members}
           />
         )}
         {c?.series_id && (

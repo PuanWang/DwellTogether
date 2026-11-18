@@ -11,7 +11,7 @@ async function register(page, name, email) {
     .click();
   await expect(
     page.getByRole("heading", { name: "Find your shared space." }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15000 });
 }
 test("roommates complete the household, chore, expense and repayment flows on desktop and mobile", async ({
   browser,
@@ -59,7 +59,13 @@ test("roommates complete the household, chore, expense and repayment flows on de
     .click();
   await page.getByLabel("What needs doing?").fill("Buy hand soap");
   await page.getByLabel("Assigned to").selectOption({ label: "Sam Rivera" });
-  await page.getByLabel("Due date").fill("2026-11-01");
+  await page
+    .getByLabel("Due date")
+    .fill(
+      new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(
+        new Date(),
+      ),
+    );
   await page.getByLabel("Repeat every (weeks; 0 = once)").fill("2");
   await page.getByLabel("Notes (optional)").fill("Fragrance free, please.");
   await page.getByRole("button", { name: "Add chore", exact: true }).click();

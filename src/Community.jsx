@@ -736,10 +736,22 @@ export function Schedules({ api, series, after, members }) {
             · {t("Next due")}: {String(s.next_due).slice(0, 10)} ·{" "}
             {t(s.active ? "Active" : "Paused")}
           </p>
+          <p>
+            {t(
+              s.assignment_mode === "rotation"
+                ? "Rotate among roommates"
+                : "Fixed roommate",
+            )}
+            {" · "}
+            {t("Next roommate")}:{" "}
+            {members.find((m) => m.id === s.assignee_id)?.name ||
+              t("Unassigned")}
+          </p>
           <details>
             <summary>{t("Edit future schedule")}</summary>
             <Action
               api={api}
+              key={`${s.assignee_id}:${s.assignment_mode}`}
               url={"/series/" + s.id}
               method="PATCH"
               after={after}
@@ -779,8 +791,10 @@ export function Schedules({ api, series, after, members }) {
                 required
               />
               <RecurrenceFields
-                key={`${s.every_days}:${s.every_weeks}`}
+                key={`${s.every_days}:${s.every_weeks}:${s.assignment_mode}`}
                 series={s}
+                members={members}
+                scheduleEditor
               />
             </Action>
           </details>

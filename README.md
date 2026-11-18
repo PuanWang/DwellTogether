@@ -10,7 +10,7 @@ Live: https://dwelltogether.bloomintoyou.org
 - Signup controls, sessions, account management, admin-created users with mandatory temporary-password change.
 - Single-use invitations with configurable expiry, revocation, redemption history and join notifications.
 - Leave a household without losing personal settlement history; revoke invites and release unfinished chores.
-- One-off and recurring chores (1–365 days or 1–52 weeks), occurrence-specific comments, future schedule edits, pause/resume, completion/reopen and household notifications.
+- One-off and recurring chores (1–365 days or 1–52 weeks), fixed or rotating assignees, occurrence-specific comments, future schedule edits, pause/resume, completion/reopen and household notifications.
 - Household text chat and completed-chore comments, optional anonymity, HTTPS links, 1000 Unicode-character limit, unread counts and reports. Administrators can inspect identities, hide content, review reports and mute accounts.
 - Self-paid shared expenses, exact equal/custom split preview, independent participant acceptance/rejection, withdrawal of pending shares.
 - Direct pairwise debts, partial external payment records and recipient confirmation; pending payment reservations prevent overpayment.
@@ -118,3 +118,5 @@ From **Admin panel → Community, finance & create user**, administrators can cr
 The interface explains anonymity to members before they post. Report reasons and original message snapshots are retained. Closing an account removes its login credentials and profile email/name, but does not scrub user-authored text or audit evidence. See [API contracts](docs/API.md) and [verification](docs/VERIFICATION.md).
 
 Recurring chores support intervals of 1–365 days or 1–52 weeks. Choose the repeat unit when creating a chore or editing its future schedule; an interval of 0 creates a one-time chore. Existing weekly schedules retain their intervals when the server applies the idempotent schema update on startup.
+
+For shared recurring chores, choose **Rotate among roommates** under **Assignment mode**. The selected assignee handles the first occurrence; each newly generated occurrence advances to the next available roommate in the displayed order, wrapping at the end. All current, enabled roommates participate automatically. New roommates join the rotation; departed, deleted or disabled members are skipped. With one eligible roommate, that person keeps taking turns; with none, generation pauses until the schedule is resumed. Completion/reopening and edits to one occurrence do not move the rotation. Editing the future schedule lets you choose the next roommate or switch back to a fixed assignee. Existing schedules retain their fixed assignees.

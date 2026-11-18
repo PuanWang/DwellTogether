@@ -556,6 +556,196 @@ test("v2 transactional workflows, isolation, moderation, recurrence and retained
       },
     );
     await t.test(
+      "round-robin chores preserve turns across catch-up, edits and membership changes",
+      async () => {
+        const x = client(),
+          y = client(),
+          z = client(),
+          newcomer = client();
+        const X = await register(x, "RotationA");
+        const Y = await register(y, "RotationB");
+        const Z = await register(z, "RotationC");
+        await x("/households", "POST", { name: "Rotation home" }, 201);
+        for (const call of [y, z]) {
+          const invitation = await x("/invitations", "POST", { hours: 1 }, 201);
+          await call("/households/join", "POST", { code: invitation.code });
+        }
+        const body = {
+          title: "Daily trash rotation",
+          due_date: "2096-01-01",
+          assignee_id: X.id,
+          every_days: 1,
+          assignment_mode: "rotation",
+        };
+        for (const invalid of [
+          { every_days: 0 },
+          { assignee_id: null },
+          { assignee_id: A.id },
+          { assignment_mode: "random" },
+        ])
+          await x("/chores", "POST", { ...body, ...invalid }, 400);
+        const first = await x("/chores", "POST", body, 201);
+        const sid = first.series_id;
+        const schedule = async () =>
+          (
+            await pool.query(
+              "SELECT *,next_due::text FROM chore_series WHERE id=$1",
+              [sid],
+            )
+          ).rows[0];
+        const occurrences = async () =>
+          (
+            await pool.query(
+              "SELECT id,assignee_id,occurrence_date::text FROM chores WHERE series_id=$1 AND id<>$2 ORDER BY occurrence_date",
+              [sid, first.id],
+            )
+          ).rows;
+        assert.equal(first.assignee_id, X.id);
+        assert.equal((await schedule()).assignee_id, Y.id);
+        assert.equal((await schedule()).assignment_mode, "rotation");
+        await outside("/series/" + sid, "PATCH", { active: false }, 404);
+        await pool.query(
+          "UPDATE chore_series SET next_due=(now() AT TIME ZONE 'America/Chicago')::date-3 WHERE id=$1",
+          [sid],
+        );
+        await Promise.all([tx(pool, generate), tx(pool, generate)]);
+        const generated = await occurrences();
+        assert.deepEqual(
+          generated.map((c) => c.assignee_id),
+          [Y.id, Z.id, X.id, Y.id],
+        );
+        assert.equal((await schedule()).assignee_id, Z.id);
+        await tx(pool, generate);
+        assert.deepEqual(await occurrences(), generated);
+        // Replaying an already generated date must not consume another turn.
+        await pool.query(
+          "UPDATE chore_series SET next_due=(now() AT TIME ZONE 'America/Chicago')::date WHERE id=$1",
+          [sid],
+        );
+        await tx(pool, generate);
+        assert.equal((await schedule()).assignee_id, Z.id);
+        await x("/chores/" + first.id, "PATCH", { completed: true });
+        await x("/chores/" + first.id, "PATCH", { completed: false });
+        assert.equal((await schedule()).assignee_id, Z.id);
+        await x("/chores/" + first.id, "PATCH", {
+          ...body,
+          assignee_id: Z.id,
+          scope: "this",
+          assignment_mode: "fixed",
+        });
+        assert.equal((await schedule()).assignment_mode, "rotation");
+        assert.equal((await schedule()).assignee_id, Z.id);
+        const { assignment_mode, ...legacyBody } = body;
+        await x("/chores/" + first.id, "PATCH", {
+          ...legacyBody,
+          assignee_id: Y.id,
+          scope: "future",
+        });
+        assert.equal((await schedule()).assignment_mode, "rotation");
+        assert.equal((await schedule()).assignee_id, Z.id);
+        const edit = { ...body, next_due: "2096-01-02" };
+        await x("/series/" + sid, "PATCH", {
+          ...edit,
+          assignment_mode: "fixed",
+        });
+        assert.equal((await schedule()).assignment_mode, "fixed");
+        assert.equal((await schedule()).assignee_id, X.id);
+        await x("/series/" + sid, "PATCH", { ...edit, assignee_id: Y.id });
+        assert.equal((await schedule()).assignee_id, Y.id);
+        await x("/series/" + sid, "PATCH", { ...edit, assignee_id: A.id }, 400);
+        await x("/series/" + sid, "PATCH", { active: false });
+        await tx(pool, generate);
+        assert.equal((await schedule()).assignee_id, Y.id);
+        await x("/series/" + sid, "PATCH", { active: true });
+        assert.equal((await schedule()).assignee_id, Y.id);
+        // Keep a completed occurrence as evidence that leaving preserves history.
+        await x("/chores/" + first.id, "PATCH", { completed: true });
+        await y("/household/leave", "POST");
+        assert.equal((await schedule()).assignee_id, Z.id);
+        assert.equal((await schedule()).active, true);
+        assert.equal(
+          (
+            await pool.query("SELECT assignee_id FROM chores WHERE id=$1", [
+              first.id,
+            ])
+          ).rows[0].assignee_id,
+          Y.id,
+        );
+        await pool.query("UPDATE users SET disabled=true WHERE id=$1", [Z.id]);
+        // A fresh series isolates the next generated date from the earlier catch-up.
+        const solo = await x(
+          "/chores",
+          "POST",
+          { ...body, title: "Available roommate" },
+          201,
+        );
+        assert.equal(
+          (
+            await pool.query(
+              "SELECT assignee_id FROM chore_series WHERE id=$1",
+              [solo.series_id],
+            )
+          ).rows[0].assignee_id,
+          X.id,
+        );
+        await pool.query(
+          "UPDATE chore_series SET next_due=(now() AT TIME ZONE 'America/Chicago')::date WHERE id=$1",
+          [solo.series_id],
+        );
+        await tx(pool, generate);
+        assert.deepEqual(
+          (
+            await pool.query(
+              "SELECT assignee_id FROM chores WHERE series_id=$1",
+              [solo.series_id],
+            )
+          ).rows.map((c) => c.assignee_id),
+          [X.id, X.id],
+        );
+        const N = await register(newcomer, "RotationNew");
+        const invite = await x("/invitations", "POST", { hours: 1 }, 201);
+        await newcomer("/households/join", "POST", { code: invite.code });
+        const joined = await x(
+          "/chores",
+          "POST",
+          { ...body, title: "New member rotation" },
+          201,
+        );
+        assert.equal(
+          (
+            await pool.query(
+              "SELECT assignee_id FROM chore_series WHERE id=$1",
+              [joined.series_id],
+            )
+          ).rows[0].assignee_id,
+          N.id,
+        );
+        await x("/series/" + sid, "PATCH", { active: false });
+        await x("/series/" + sid, "PATCH", { active: true });
+        assert.equal((await schedule()).assignee_id, N.id); // disabled Z skipped
+        await pool.query(
+          "UPDATE users SET disabled=true WHERE id=ANY($1::int[])",
+          [[X.id, N.id]],
+        );
+        await pool.query(
+          "UPDATE chore_series SET next_due=(now() AT TIME ZONE 'America/Chicago')::date WHERE id=$1",
+          [sid],
+        );
+        await tx(pool, generate);
+        assert.equal((await schedule()).active, false);
+        assert.equal((await schedule()).assignee_id, null);
+        assert.deepEqual(
+          (await occurrences()).map((c) => c.id),
+          generated.map((c) => c.id),
+        );
+        await pool.query("UPDATE users SET disabled=false WHERE id=$1", [X.id]);
+        await x("/series/" + sid, "PATCH", { active: true });
+        assert.equal((await schedule()).assignee_id, X.id);
+        await x("/chores/" + first.id + "?scope=future", "DELETE");
+        assert.equal((await schedule()).active, false);
+      },
+    );
+    await t.test(
       "leave with debt, invalidated invitation, private settlement access and household archive",
       async () => {
         const invite = await b("/invitations", "POST", { hours: 24 }, 201);
