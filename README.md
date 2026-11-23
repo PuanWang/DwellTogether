@@ -11,7 +11,7 @@ Live: https://dwelltogether.bloomintoyou.org
 - Single-use invitations with configurable expiry, revocation, redemption history and join notifications.
 - Leave a household without losing personal settlement history; revoke invites and release unfinished chores.
 - One-off and recurring chores (1–365 days or 1–52 weeks), fixed or rotating assignees, occurrence-specific comments, future schedule edits, pause/resume, completion/reopen and household notifications.
-- Household text chat and completed-chore comments, optional anonymity, HTTPS links, 1000 Unicode-character limit, unread counts and reports. Administrators can inspect identities, hide content, review reports and mute accounts.
+- Household chat and completed-chore comments, optional anonymity, HTTPS links and inline images, 1000 Unicode-character limit, unread counts and reports. Administrators can inspect identities, hide content, review reports and mute accounts.
 - Self-paid shared expenses, exact equal/custom split preview, independent participant acceptance/rejection, withdrawal of pending shares.
 - Direct pairwise debts, partial external payment records and recipient confirmation; pending payment reservations prevent overpayment.
 - Permanent financial history, reasoned admin voids, archived households and anonymized closed accounts.
@@ -65,7 +65,9 @@ Every amount is an integer number of USD cents. Equal splitting allocates remain
 
 Users cannot delete financial records. Admins may void them with a reason, keeping original events and notifying parties. Closing an account anonymizes its profile and retains a stable historical ID; archiving a household releases members while preserving their own settlements. Historical members cannot read the former household's chat or chores. Admin-specific identity inspection is audited; normal APIs omit anonymous author identities.
 
-Chore schedules run every minute using America/Chicago calendar dates and generate independent occurrences; a unique series/date constraint prevents duplicates. Chat uses one shared Server-Sent Events (SSE) connection per browser tab, with incremental message fetches on commit-time PostgreSQL notifications. Reconnect/visibility recovery resynchronizes the current page, including moderation changes; a 15-second fallback runs only while SSE is disconnected. Notifications/ledger refresh every ten seconds while visible. Chat supports clickable HTTPS links, without fetching external images. No actual payment processing, email ownership verification or email password-recovery service is configured.
+Chore schedules run every minute using America/Chicago calendar dates and generate independent occurrences; a unique series/date constraint prevents duplicates. Chat uses one shared Server-Sent Events (SSE) connection per browser tab, with incremental message fetches on commit-time PostgreSQL notifications. Reconnect/visibility recovery resynchronizes the current page, including moderation changes; a 15-second fallback runs only while SSE is disconnected. Notifications/ledger refresh every ten seconds while visible. No actual payment processing, email ownership verification or email password-recovery service is configured.
+
+In chat or chore comments, choose **Insert image** to open Postimages or paste a direct HTTPS image URL from another host. The composer inserts `[img]https://example.com/photo.jpg[/img]` at the cursor. You can also type the tags yourself or include several images in one message. Send the draft to display the images in the conversation. A bare URL stays clickable.
 
 ## Production operations
 

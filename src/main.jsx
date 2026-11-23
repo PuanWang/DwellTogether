@@ -1,3 +1,4 @@
+import Modal from "./Modal.jsx";
 import RecurrenceFields from "./RecurrenceFields.jsx";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -1330,64 +1331,6 @@ function Onboarding({ api, user, onDone, onLogout }) {
         </button>
       </div>
     </>
-  );
-}
-function Modal({ title, onClose, children }) {
-  const ref = useRef();
-  useEffect(() => {
-    const previous = document.activeElement;
-    ref.current.showModal();
-    ref.current.querySelector("input,select,textarea")?.focus();
-    const onKey = (e) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    const dialog = ref.current;
-    dialog.addEventListener("cancel", onKey);
-    const old = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = old;
-      dialog.removeEventListener("cancel", onKey);
-      previous?.focus();
-    };
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      className="modal"
-      aria-labelledby="modal-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClick={(e) => {
-        if (e.target === ref.current) {
-          const r = e.target.getBoundingClientRect();
-          if (
-            e.clientX < r.left ||
-            e.clientX > r.right ||
-            e.clientY < r.top ||
-            e.clientY > r.bottom
-          )
-            onClose();
-        }
-      }}
-    >
-      <div className="modal-header">
-        <h2 id="modal-title">{title}</h2>
-        <button
-          className="icon-button"
-          aria-label={t("Close dialog")}
-          onClick={onClose}
-        >
-          <X size={20} />
-        </button>
-      </div>
-      {children}
-    </dialog>
   );
 }
 function ModalContent({

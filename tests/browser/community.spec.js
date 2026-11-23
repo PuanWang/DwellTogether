@@ -103,18 +103,67 @@ test("manual user creation, forced password, invitations, anonymous chat, report
     await peer.getByRole("button", { name: "Join our home" }).click();
     await expect(peer.getByRole("heading", { name: "Hey, New" })).toBeVisible();
     await peer.getByRole("button", { name: "Chat", exact: true }).click();
-    await peer
-      .getByLabel("Message", { exact: true })
-      .fill("Hello anonymously https://example.com/picture.png");
+    const imageUrl = "https://photos.test.invalid/kitchen(1)?size=640&v=2";
+    const bareLink = "https://photos.test.invalid/picture.png";
+    const imageRequests = [];
+    for (const tab of [page, peer]) {
+      await tab.route("https://photos.test.invalid/**", (route) => {
+        imageRequests.push(route.request().url());
+        expect(route.request().headers().referer).toBeUndefined();
+        if (route.request().url() !== imageUrl)
+          return route.fulfill({ status: 404, body: "" });
+        return route.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="100%" height="100%" fill="green"/></svg>',
+        });
+      });
+    }
+    const input = peer.getByLabel("Message", { exact: true });
+    await input.fill("Hello anonymously " + bareLink);
+    await input.evaluate((el) => el.setSelectionRange(6, 6));
+    await peer.getByRole("button", { name: "Insert image" }).click();
+    const insert = peer.getByRole("dialog", { name: "Insert image" });
+    await expect(
+      insert.getByRole("link", { name: "Upload to Postimages" }),
+    ).toHaveAttribute("href", "https://postimages.org/");
+    await insert
+      .getByLabel("Direct image link")
+      .fill("http://photos.test.invalid/image");
+    await insert.getByRole("button", { name: "Insert into message" }).click();
+    await expect(insert.getByRole("alert")).toBeVisible();
+    await insert.getByLabel("Direct image link").fill(imageUrl);
+    await insert.getByRole("button", { name: "Insert into message" }).click();
+    await expect(input).toHaveValue(
+      `Hello [img]${imageUrl}[/img]anonymously ${bareLink}`,
+    );
+    expect(imageRequests).toEqual([]);
     await peer.getByLabel("Post anonymously").check();
     await peer.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(peer.locator(".chat-feed")).toContainText("Hello anonymously");
-    expect(await peer.locator(".chat-feed img").count()).toBe(0);
+    const image = peer.getByRole("img", { name: "Shared image" });
+    await expect(image).toHaveJSProperty("naturalWidth", 1200);
+    const desktopSize = peer.viewportSize();
+    await peer.setViewportSize({ width: 375, height: 812 });
+    expect(
+      await image.evaluate(
+        (el) => el.clientWidth <= el.closest(".message-body").clientWidth,
+      ),
+    ).toBe(true);
+    await peer.setViewportSize(desktopSize);
+    await expect(peer.getByRole("link", { name: bareLink })).toHaveAttribute(
+      "href",
+      bareLink,
+    );
+    await expect(peer.locator(".chat-feed img")).toHaveCount(1);
     await page.reload();
     await page.getByRole("button", { name: /Chat/ }).click();
     const message = page.locator(".chat-feed article").first();
     await expect(message).toContainText("Anonymous");
     await expect(message).not.toContainText("New roommate");
+    await expect(message.getByRole("img")).toHaveJSProperty(
+      "naturalWidth",
+      1200,
+    );
+    expect(imageRequests).not.toContain(bareLink);
     await message.getByRole("button", { name: "Report", exact: true }).click();
     await message.getByLabel("Reason").fill("Please review this link");
     await message.getByRole("button", { name: "Submit report" }).click();
@@ -146,6 +195,7 @@ test("manual user creation, forced password, invitations, anonymous chat, report
     await expect(peer.locator(".chat-feed")).toContainText(
       "This message was hidden by an administrator.",
     );
+    await expect(peer.locator(".chat-feed img")).toHaveCount(0);
     const { user } = await call(peer, "/auth/me");
     const chore = await call(
       page,
@@ -171,9 +221,25 @@ test("manual user creation, forced password, invitations, anonymous chat, report
       .getByRole("button", { name: "Comments", exact: true })
       .first()
       .click();
-    await peer.getByLabel("Message", { exact: true }).fill("Looks clean");
+    const missing = "https://photos.test.invalid/missing";
+    await peer.getByRole("button", { name: "Insert image" }).click();
+    await expect(insert).toBeVisible();
+    await peer.keyboard.press("Escape");
+    await expect(insert).toHaveCount(0);
+    await peer
+      .getByLabel("Message", { exact: true })
+      .fill(
+        `Looks clean [img]${imageUrl}[/img][img]${missing}[/img] [img]data:,invalid[/img]`,
+      );
     await peer.getByRole("button", { name: "Send", exact: true }).click();
     await expect(peer.getByRole("dialog")).toContainText("Looks clean");
+    await expect(
+      peer.getByRole("link", { name: "Image unavailable · Open original" }),
+    ).toHaveAttribute("href", missing);
+    await expect(image).toHaveJSProperty("naturalWidth", 1200);
+    await expect(peer.getByRole("dialog")).toContainText(
+      "[img]data:,invalid[/img]",
+    );
     await peer.keyboard.press("Escape");
     await peer.getByRole("button", { name: "Our home", exact: true }).click();
     await peer

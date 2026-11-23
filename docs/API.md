@@ -59,7 +59,7 @@ No rerouting through third parties. Accepted debts/payments between the same pai
 - `GET /chat/unread?after=id`: count/latest incoming household chat messages after local last-seen ID.
 - `POST /messages/:id/report {reason}`: current household only, reason ≤500 characters, one report per reporter/message. Immutable body snapshot; admin notification.
 
-Ordinary responses never include anonymous author IDs/names, even when the viewer is an admin; `mine` only identifies the viewer's own post. Hidden bodies are omitted. Text is React-escaped. HTTPS URLs are clickable with no referrer and no opener; external images are not fetched or embedded automatically. Chat uses SSE invalidations and incremental HTTP fetches; notifications/ledger poll every 10 seconds while visible. Chat last-seen is per user/household in local storage; notifications are persistent per user in PostgreSQL.
+Ordinary responses never include anonymous author IDs/names, even when the viewer is an admin; `mine` only identifies the viewer's own post. Hidden bodies are omitted. Text is React-escaped. Message bodies can contain `[img]https://example.com/photo.jpg[/img]`. The browser loads tagged HTTPS images directly from their host with no referrer. The API stores the markup as part of the 1000-character body. Bare HTTPS URLs are clickable links. Chat uses SSE invalidations and incremental HTTP fetches; notifications/ledger poll every 10 seconds while visible. Chat last-seen is per user/household in local storage; notifications are persistent per user in PostgreSQL.
 
 ## Administrator
 

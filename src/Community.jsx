@@ -1,7 +1,9 @@
 import RecurrenceFields from "./RecurrenceFields.jsx";
+import { InsertImageDialog, MessageBody } from "./ChatImages.jsx";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   MessageCircle,
+  ImagePlus,
   Send,
   Receipt,
   ArrowDownLeft,
@@ -461,35 +463,16 @@ export function Invitations({ api, user, after }) {
     </section>
   );
 }
-function LinkText({ body }) {
-  return (
-    <div className="message-body">
-      {body.split(/(https:\/\/[^\s<>]+)/g).map((s, i) =>
-        /^https:\/\//.test(s) ? (
-          <a
-            key={i}
-            href={s}
-            target="_blank"
-            rel="noopener noreferrer"
-            referrerPolicy="no-referrer"
-          >
-            {s}
-          </a>
-        ) : (
-          <React.Fragment key={i}>{s}</React.Fragment>
-        ),
-      )}
-    </div>
-  );
-}
 export function Chat({ api, user, chore }) {
   const [before, setBefore] = useState(""),
     [report, setReport] = useState(null),
     [body, setBody] = useState(""),
     [anon, setAnon] = useState(false),
+    [insertingImage, setInsertingImage] = useState(false),
     [sendError, setSendError] = useState(""),
     [busy, setBusy] = useState(false);
   const feed = useRef(null);
+  const messageInput = useRef(null);
   const nearBottom = useRef(true);
   const sendAttempt = useRef(null);
   const { data, error, reload, status, newMessages } = useChatFeed(
@@ -498,10 +481,11 @@ export function Chat({ api, user, chore }) {
     chore?.id,
     before,
   );
-  useEffect(() => {
+  const scrollToLatest = useCallback(() => {
     if (!before && nearBottom.current && feed.current)
       feed.current.scrollTop = feed.current.scrollHeight;
-  }, [data?.items?.at(-1)?.id, before]);
+  }, [before]);
+  useEffect(scrollToLatest, [data?.items?.at(-1)?.id, scrollToLatest]);
   useEffect(() => {
     const read = () => {
       if (
@@ -542,7 +526,7 @@ export function Chat({ api, user, chore }) {
       </div>
       <p className="chat-privacy">
         {t(
-          "Text and HTTPS links only. Anonymous posts hide your identity from roommates, but administrators can see who posted them.",
+          "Anonymous posts hide your identity from roommates, but administrators can see who posted them.",
         )}
       </p>
       <ErrorBox error={sendError || error} />
@@ -576,6 +560,7 @@ export function Chat({ api, user, chore }) {
         role="log"
         aria-label={t(chore ? "Comments" : "Household chat")}
         aria-live="polite"
+        onLoadCapture={scrollToLatest}
         onScroll={() => {
           const el = feed.current;
           nearBottom.current =
@@ -614,7 +599,7 @@ export function Chat({ api, user, chore }) {
             {m.hidden_at ? (
               <p>{t("This message was hidden by an administrator.")}</p>
             ) : (
-              <LinkText body={m.body} />
+              <MessageBody body={m.body} />
             )}
             <button
               className="text-button"
@@ -679,6 +664,7 @@ export function Chat({ api, user, chore }) {
           <label className="field">
             <span className="sr-only">{t("Message")}</span>
             <textarea
+              ref={messageInput}
               aria-label={t("Message")}
               value={body}
               disabled={busy}
@@ -689,6 +675,16 @@ export function Chat({ api, user, chore }) {
             />
           </label>
           <div className="composer-actions">
+            <button
+              type="button"
+              className="text-button"
+              aria-haspopup="dialog"
+              disabled={busy || status === "revoked"}
+              onClick={() => setInsertingImage(true)}
+            >
+              <ImagePlus size={18} aria-hidden="true" />
+              {t("Insert image")}
+            </button>
             <small>{[...body].length}/1000</small>
             <label>
               <input
@@ -713,6 +709,24 @@ export function Chat({ api, user, chore }) {
             </button>
           </div>
         </form>
+      )}
+      {insertingImage && (
+        <InsertImageDialog
+          onClose={() => setInsertingImage(false)}
+          onInsert={(markup) => {
+            const input = messageInput.current;
+            const start = input.selectionStart;
+            setBody(
+              body.slice(0, start) + markup + body.slice(input.selectionEnd),
+            );
+            setInsertingImage(false);
+            requestAnimationFrame(() => {
+              input.focus();
+              const caret = start + markup.length;
+              input.setSelectionRange(caret, caret);
+            });
+          }}
+        />
       )}
     </section>
   );

@@ -33,7 +33,13 @@ await pool.query(await readFile(path.join(root, "server/schema.sql"), "utf8"));
 const app = express();
 if (!process.env.SESSION_SECRET) throw new Error("SESSION_SECRET is required");
 app.set("trust proxy", 1);
-app.use(helmet());
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: { imgSrc: ["'self'", "data:", "https:"] },
+    },
+  }),
+);
 app.use(express.json({ limit: "32kb" }));
 app.use(
   "/api",

@@ -1261,6 +1261,9 @@ main {
 .how-it-works p {
   font-size: 11px;
 }
+body:has(.modal[open]) {
+  overflow: hidden;
+}
 .modal {
   border: 1px solid #e0e6d9;
   border-radius: 16px;

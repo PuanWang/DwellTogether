@@ -1431,6 +1431,12 @@ input[type="checkbox"] {
 .message-body a {
   color: #97452f;
 }
+.message-body .chat-image {
+  display: block;
+  max-width: min(100%, 24rem);
+  max-height: min(45dvh, 20rem);
+  border-radius: 8px;
+}
 .chat-message > .text-button {
   font-size: 11px;
   color: #78604f;
