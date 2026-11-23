@@ -12,6 +12,7 @@ import {
   X,
   LogOut,
   ChevronRight,
+  ChevronsUpDown,
   Leaf,
   Receipt,
   CheckCheck,
@@ -64,12 +65,13 @@ const initials = (n) =>
     .slice(0, 2)
     .join("")
     .toUpperCase();
-async function api(url, method = "GET", body) {
+async function request(url, method = "GET", body, accountId) {
   const r = await fetch("/api" + url, {
     method,
     headers: {
       "Content-Type": "application/json",
       "X-Dwell-Request": "1",
+      ...(accountId && { "X-Dwell-Account": String(accountId) }),
     },
     ...(body
       ? {
@@ -140,8 +142,178 @@ function Submit({ busy, children, disabled = false }) {
     </button>
   );
 }
-function App() {
+const activeAccountKey = "dwell.activeAccount";
+
+function AccountHost() {
   useLanguage();
+  const [active, setActive] = useState(undefined);
+  const [view, setView] = useState(null);
+  const [error, setError] = useState("");
+  const revision = useRef(0);
+
+  function select(id, home = false) {
+    revision.current++;
+    if (home && location.pathname !== "/") history.replaceState(null, "", "/");
+    try {
+      if (id) sessionStorage.setItem(activeAccountKey, String(id));
+      else sessionStorage.removeItem(activeAccountKey);
+    } catch {}
+    setError("");
+    setView(null);
+    setActive(id);
+  }
+
+  async function restore(home = false) {
+    const current = ++revision.current;
+    setActive(undefined);
+    setError("");
+    setView(null);
+    try {
+      const { accounts } = await request("/auth/accounts");
+      if (current !== revision.current) return;
+      let saved;
+      try {
+        saved = Number(sessionStorage.getItem(activeAccountKey));
+      } catch {}
+      const remembered = accounts.find((a) => a.id === saved);
+      select(
+        remembered?.id ?? accounts[0]?.id ?? null,
+        home || (saved && !remembered),
+      );
+    } catch (e) {
+      if (current === revision.current) setError(e.message);
+    }
+  }
+  useEffect(() => {
+    restore();
+  }, []);
+
+  if (active === undefined)
+    return (
+      <div className="loading">
+        <Brand />
+        {error ? (
+          <>
+            <p role="alert">{t(error)}</p>
+            <button className="button secondary" onClick={() => restore()}>
+              {t("Try again")}
+            </button>
+          </>
+        ) : (
+          <LoaderCircle className="spin" />
+        )}
+      </div>
+    );
+  if (!active || view === "add")
+    return (
+      <>
+        <LanguageSwitch />
+        <Auth
+          adding={!!active}
+          onCancel={() => setView(null)}
+          onDone={(user) => select(user.id, !!active)}
+        />
+      </>
+    );
+  // Ignore session failures from a workspace that was already switched away.
+  const current = revision.current;
+  const onSessionEnd = () => current === revision.current && restore(true);
+  const switchButton = (user) => (
+    <button
+      className="account-switch"
+      onClick={() => setView("accounts")}
+      aria-haspopup="dialog"
+      aria-label={t("Switch account")}
+    >
+      <Avatar name={user.name} />
+      <span>{t("Switch account")}</span>
+      <ChevronsUpDown size={15} />
+    </button>
+  );
+  return (
+    <>
+      <App
+        key={active}
+        accountId={active}
+        switchButton={switchButton}
+        onSessionEnd={onSessionEnd}
+      />
+      {view === "accounts" && (
+        <AccountPicker
+          active={active}
+          onSelect={(id) => select(id, true)}
+          onAdd={() => setView("add")}
+          onClose={() => setView(null)}
+        />
+      )}
+    </>
+  );
+}
+
+function AccountPicker({ active, onSelect, onAdd, onClose }) {
+  const [accounts, setAccounts] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let open = true;
+    request("/auth/accounts")
+      .then((data) => {
+        if (open) setAccounts(data.accounts);
+      })
+      .catch((e) => {
+        if (open) setError(e.message);
+      });
+    return () => {
+      open = false;
+    };
+  }, []);
+  return (
+    <Modal title={t("Switch account")} onClose={onClose}>
+      <div className="modal-body account-list">
+        {error && (
+          <p className="form-error" role="alert">
+            {t(error)}
+          </p>
+        )}
+        {!accounts && !error && <p role="status">{t("Loading…")}</p>}
+        {accounts?.map((account) => (
+          <button
+            key={account.id}
+            className="account-row"
+            aria-current={account.id === active ? "true" : undefined}
+            onClick={() =>
+              account.id === active ? onClose() : onSelect(account.id)
+            }
+          >
+            <Avatar name={account.name} />
+            <span>
+              <strong>{account.name}</strong>
+              <small>{account.email}</small>
+            </span>
+            {account.id === active && (
+              <Check size={18} aria-label={t("Current account")} />
+            )}
+          </button>
+        ))}
+        <button className="button secondary" onClick={onAdd}>
+          <Plus size={16} />
+          {t("Add account")}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function App({ accountId, switchButton, onSessionEnd }) {
+  // Each mounted workspace owns its API client, including in-flight callbacks.
+  const [api] = useState(() => async (url, method, body) => {
+    try {
+      return await request(url, method, body, accountId);
+    } catch (e) {
+      if (e.status === 401 || (url === "/auth/me" && e.status === 403))
+        onSessionEnd();
+      throw e;
+    }
+  });
   const [user, setUser] = useState(null),
     [data, setData] = useState(null),
     [boot, setBoot] = useState(true),
@@ -179,14 +351,7 @@ function App() {
   useEffect(() => {
     if (!user) return;
     const reload = () => {
-      if (!document.hidden)
-        refresh().catch((e) => {
-          if (e.status === 401 || e.status === 403) {
-            setUser(null);
-            setData(null);
-            setError(e.message);
-          }
-        });
+      if (!document.hidden) refresh().catch((e) => setError(e.message));
     };
     const refreshInterval = setInterval(reload, 30000);
     window.addEventListener("focus", reload);
@@ -202,12 +367,6 @@ function App() {
       await refresh();
       if (message) notify(message);
       return true;
-    } catch (e) {
-      if (e.status === 401) {
-        setUser(null);
-        setData(null);
-      }
-      throw e;
     } finally {
       setBusy(false);
     }
@@ -261,32 +420,49 @@ function App() {
         <p>{t("Making room for you\u2026")}</p>
       </div>
     );
+  async function logout() {
+    await api("/auth/logout", "POST");
+    await onSessionEnd();
+  }
+  const standalone = (content) => (
+    <>
+      <div className="account-toolbar">{switchButton(user)}</div>
+      {content}
+    </>
+  );
   if (!user)
     return (
-      <>
-        <LanguageSwitch />
-        <Auth onDone={refresh} initialError={error} />
-      </>
+      <div className="loading">
+        <p role="alert">{t(error)}</p>
+        <button
+          className="button secondary"
+          onClick={() => refresh().catch((e) => setError(e.message))}
+        >
+          {t("Try again")}
+        </button>
+      </div>
     );
   if (user.must_change_password || location.pathname === "/account")
-    return <PasswordChange api={api} forced={user.must_change_password} />;
+    return standalone(
+      <PasswordChange api={api} forced={user.must_change_password} />,
+    );
   if (location.pathname === "/settlements")
-    return (
+    return standalone(
       <Standalone title="Settlements">
         <Ledger api={api} user={user} />
-      </Standalone>
+      </Standalone>,
     );
   if (location.pathname === "/notifications")
-    return (
+    return standalone(
       <Standalone title="Notifications">
         <Notifications api={api} />
-      </Standalone>
+      </Standalone>,
     );
   if (location.pathname === "/admin/community" && user.is_admin)
-    return <AdminCommunity api={api} user={user} />;
+    return standalone(<AdminCommunity api={api} user={user} />);
   if (window.location.pathname.replace(/\/$/, "") === "/admin") {
     if (!user.is_admin)
-      return (
+      return standalone(
         <div className="loading">
           <Brand />
           <h1>{t("Administrator access required")}</h1>
@@ -294,32 +470,25 @@ function App() {
           <a className="button primary" href="/">
             {t("Back to home")}
           </a>
-        </div>
+        </div>,
       );
-    return <AdminPanel api={api} user={user} />;
+    return standalone(<AdminPanel api={api} user={user} />);
   }
   if (!user.household_id)
-    return (
-      <Onboarding
-        user={user}
-        onDone={refresh}
-        onLogout={async () => {
-          await api("/auth/logout", "POST");
-          setUser(null);
-        }}
-      />
+    return standalone(
+      <Onboarding api={api} user={user} onDone={refresh} onLogout={logout} />,
     );
   if (!data)
-    return (
+    return standalone(
       <div className="loading">
-        <p role="alert">{t(error) || t("Loading your household\u2026")}</p>
+        <p role="alert">{t(error) || t("Loading your household…")}</p>
         <button
           className="button"
           onClick={() => refresh().catch((e) => setError(e.message))}
         >
           {t("Try again")}
         </button>
-      </div>
+      </div>,
     );
   const name = (id) =>
     data.members.find((m) => m.id === id)?.name || t("Unassigned");
@@ -499,9 +668,7 @@ function App() {
               aria-label={t("Log out")}
               onClick={async () => {
                 try {
-                  await api("/auth/logout", "POST");
-                  setUser(null);
-                  setData(null);
+                  await logout();
                 } catch (e) {
                   notify(e.message);
                 }
@@ -535,13 +702,7 @@ function App() {
               <Bell size={21} />
               <Badges api={api} user={user} />
             </button>
-            <button
-              className="profile-button"
-              aria-label={t("Your profile")}
-              onClick={() => navigate("household")}
-            >
-              <Avatar name={user.name} />
-            </button>
+            {switchButton(user)}
           </div>
         </header>
         <main id="main-content">
@@ -744,9 +905,7 @@ function App() {
                     className="text-button"
                     onClick={async () => {
                       try {
-                        await api("/auth/logout", "POST");
-                        setUser(null);
-                        setData(null);
+                        await logout();
                       } catch (e) {
                         notify(e.message);
                       }
@@ -803,6 +962,7 @@ function App() {
         >
           <ModalContent
             key={modal.type}
+            api={api}
             modal={modal}
             data={data}
             user={user}
@@ -872,14 +1032,14 @@ function HomeArt() {
     </div>
   );
 }
-function Auth({ onDone, initialError }) {
+function Auth({ onDone, adding, onCancel }) {
   const [policy, setPolicy] = useState(null);
   const [register, setRegister] = useState(false),
-    [error, setError] = useState(initialError),
+    [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   useEffect(() => {
     let active = true;
-    api("/auth/registration")
+    request("/auth/registration")
       .then((p) => {
         if (active) setPolicy(p);
       })
@@ -894,8 +1054,15 @@ function Auth({ onDone, initialError }) {
     setError("");
     const f = Object.fromEntries(new FormData(e.currentTarget));
     try {
-      await api("/auth/" + (register ? "register" : "login"), "POST", f);
-      await onDone();
+      const { user } = await request(
+        "/auth/" + (register ? "register" : "login"),
+        "POST",
+        {
+          ...f,
+          addAccount: true,
+        },
+      );
+      onDone(user);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -932,9 +1099,11 @@ function Auth({ onDone, initialError }) {
         <div className="auth-form">
           <span className="eyebrow">{t("WELCOME TO DWELLTOGETHER")}</span>
           <h2>
-            {register
-              ? t("Make yourself at home.")
-              : t("Good to have you home.")}
+            {adding
+              ? t("Add account")
+              : register
+                ? t("Make yourself at home.")
+                : t("Good to have you home.")}
           </h2>
           <p>
             {register
@@ -1029,6 +1198,11 @@ function Auth({ onDone, initialError }) {
               <ArrowRight size={18} />
             </Submit>
           </form>
+          {adding && (
+            <button className="text-button" disabled={busy} onClick={onCancel}>
+              {t("Cancel")}
+            </button>
+          )}
           <p className="auth-footnote">
             <House size={16} />
             {t("Built for roommates. Made for real life.")}
@@ -1038,7 +1212,7 @@ function Auth({ onDone, initialError }) {
     </div>
   );
 }
-function Onboarding({ user, onDone, onLogout }) {
+function Onboarding({ api, user, onDone, onLogout }) {
   const [mode, setMode] = useState("create"),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -1147,7 +1321,10 @@ function Onboarding({ user, onDone, onLogout }) {
             {t("One household per account keeps things simple.")}
           </p>
         </section>
-        <button className="text-button" onClick={onLogout}>
+        <button
+          className="text-button"
+          onClick={() => onLogout().catch((e) => setError(e.message))}
+        >
           <LogOut size={16} />
           {t("Log out")}
         </button>
@@ -1213,7 +1390,16 @@ function Modal({ title, onClose, children }) {
     </dialog>
   );
 }
-function ModalContent({ modal, data, user, busy, mutate, close, setModal }) {
+function ModalContent({
+  api,
+  modal,
+  data,
+  user,
+  busy,
+  mutate,
+  close,
+  setModal,
+}) {
   const [error, setError] = useState("");
   const name = (id) =>
     data.members.find((m) => m.id === id)?.name || t("Unassigned");
@@ -1642,4 +1828,4 @@ function ExpenseForm({ data: allData, user, busy, save, error, close }) {
     </form>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(<AccountHost />);

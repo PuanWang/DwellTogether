@@ -61,7 +61,7 @@ test("live chat shares a stream, stays idle, recovers offline and retries withou
       await expect(page.getByText("Make yourself heard.")).toBeVisible();
     }
     expect(
-      requests.filter((r) => r.url().endsWith("/chat/events")),
+      requests.filter((r) => new URL(r.url()).pathname === "/api/chat/events"),
     ).toHaveLength(1);
     await b.waitForTimeout(500); // Let initial ready/read reconciliation settle.
     const idleCount = requests.length;
@@ -117,7 +117,7 @@ test("live chat shares a stream, stays idle, recovers offline and retries withou
       [home],
     );
     let unavailable = false;
-    await b.route("**/api/chat/events", async (route) => {
+    await b.route("**/api/chat/events?*", async (route) => {
       if (!unavailable) {
         unavailable = true;
         await route.fulfill({

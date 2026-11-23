@@ -23,7 +23,7 @@ export function useChatEvents(user, onEvent, enabled = true) {
         if (closed || connection.status === "revoked") return;
         clearTimeout(timer);
         connection.source?.close();
-        const source = new EventSource("/api/chat/events");
+        const source = new EventSource(`/api/chat/events?account=${user.id}`);
         connection.source = source;
         source.addEventListener("ready", () => {
           attempts = 0;

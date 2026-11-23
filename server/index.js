@@ -4,6 +4,14 @@ import { domainRouter, generate, tx } from "./domain.js";
 import { adminRouter } from "./admin.js";
 import { normalizeEmail, checkRegistration } from "./registration.js";
 import session from "express-session";
+import {
+  selectAccount,
+  browserAccounts,
+  addAccount,
+  clearAccountCookies,
+  sessionCookie,
+  syncLegacyLogin,
+} from "./account-sessions.js";
 import connectPgSimple from "connect-pg-simple";
 import pg from "pg";
 import bcrypt from "bcryptjs";
@@ -23,7 +31,6 @@ if (legacy.rowCount)
   );
 await pool.query(await readFile(path.join(root, "server/schema.sql"), "utf8"));
 const app = express();
-const production = process.env.NODE_ENV === "production";
 if (!process.env.SESSION_SECRET) throw new Error("SESSION_SECRET is required");
 app.set("trust proxy", 1);
 app.use(helmet());
@@ -40,19 +47,16 @@ app.use(
     },
   }),
 );
+app.use("/api", selectAccount);
 app.use(
+  "/api",
   session({
     store: new (connectPgSimple(session))({ pool, createTableIfMissing: true }),
     secret: process.env.SESSION_SECRET,
     resave: false,
     saveUninitialized: false,
     name: "dwell.sid",
-    cookie: {
-      httpOnly: true,
-      secure: production,
-      sameSite: "lax",
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    },
+    cookie: sessionCookie,
   }),
 );
 app.use("/api", (req, res, next) => {
@@ -69,6 +73,8 @@ app.use("/api", (req, res, next) => {
     if (req.get("X-Dwell-Request") !== "1")
       return res.status(403).json({ error: "Missing request verification." });
   }
+  if (req.accountId && req.session.userId !== req.accountId)
+    return res.status(401).json({ error: "Please log in to continue." });
   next();
 });
 const fail = (message, status = 400) =>
@@ -112,7 +118,8 @@ async function transaction(fn) {
     c.release();
   }
 }
-async function login(req, user) {
+async function login(req, res, user) {
+  if (req.body.addAccount === true) return addAccount(req, res, user);
   await new Promise((resolve, reject) =>
     req.session.regenerate((e) => (e ? reject(e) : resolve())),
   );
@@ -121,6 +128,7 @@ async function login(req, user) {
   await new Promise((resolve, reject) =>
     req.session.save((e) => (e ? reject(e) : resolve())),
   );
+  syncLegacyLogin(req, res, user.id);
 }
 const authLimit = rateLimit({
   windowMs: 15 * 60_000,
@@ -174,7 +182,7 @@ app.post("/api/auth/register", authLimit, async (req, res) => {
       );
       return created;
     });
-    await login(req, u);
+    await login(req, res, u);
     res.status(201).json({ user: safeUser(u) });
   } catch (e) {
     if (e.code === "23505")
@@ -198,16 +206,19 @@ app.post("/api/auth/login", authLimit, async (req, res) => {
   if (!u || !valid) throw fail("Email or password is incorrect.", 401);
   if (u.disabled || u.deleted_at)
     throw fail("Your account is disabled. Contact your administrator.", 403);
-  await login(req, u);
+  await login(req, res, u);
   res.json({ user: safeUser(u) });
 });
 app.post("/api/auth/logout", (req, res, next) => {
   req.session.destroy((e) => {
     if (e) return next(e);
-    res.clearCookie("dwell.sid");
+    clearAccountCookies(req, res);
     res.json({ ok: true });
   });
 });
+app.get("/api/auth/accounts", async (req, res) =>
+  res.json({ accounts: await browserAccounts(pool, req) }),
+);
 app.get("/api/auth/me", authenticate, (req, res) =>
   res.json({ user: safeUser(req.user) }),
 );
@@ -260,7 +271,7 @@ app.post("/api/auth/password", async (req, res) => {
       String(req.user.id),
     ]);
   });
-  req.session.destroy(() => {});
+  clearAccountCookies(req, res);
   res.json({ ok: true });
 });
 app.use("/api", (req, res, next) => {

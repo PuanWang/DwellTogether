@@ -1,12 +1,14 @@
 # REST API — v2
 
-Base: `/api`. JSON bodies, `Content-Type: application/json`, `X-Dwell-Request: 1` on mutations. Session cookie: `dwell.sid`. Same-origin requests only. Errors: `{error}`; 400 invalid input, 401 expired session, 403 denied, 404 inaccessible/missing resource, 409 stale state or conflicting membership, 429 rate limit. USD input uses decimal strings, outputs use integer cents. Timestamps are ISO strings; due dates are calendar dates.
+Base: `/api`. JSON bodies, `Content-Type: application/json`, `X-Dwell-Request: 1` on mutations. The default session cookie is `dwell.sid`. Same-origin requests only. Errors: `{error}`; 400 invalid input, 401 expired session, 403 denied, 404 inaccessible/missing resource, 409 stale state or conflicting membership, 429 rate limit. USD input uses decimal strings, outputs use integer cents. Timestamps are ISO strings; due dates are calendar dates.
 
 ## Authentication
 
 - `GET /auth/registration`: public signup policy.
 - `POST /auth/register {name,email,password}`: public registration subject to enabled flag and exact allowed email domains. Roles supplied by clients are ignored.
 - `POST /auth/login {email,password}`, `POST /auth/logout`, `GET /auth/me`.
+- Pass `addAccount: true` when logging in or registering to preserve other signed-in accounts in this browser. Each account uses a signed HttpOnly cookie.
+- `GET /auth/accounts` returns `{accounts: [{id,name,email}]}` for valid sessions in this browser. Select a listed account with the `X-Dwell-Account` header on API requests, including logout. For `GET /chat/events`, pass the ID as the `account` query parameter. An unavailable selection returns HTTP 401.
 - `POST /auth/password {current_password,password}`: changes password, clears `must_change_password`, revokes all sessions. New password must differ. Passwords: ≥10 characters, ≤72 UTF-8 bytes.
 - Admin-created/reset accounts can only access authentication/password endpoints until changing their temporary password. All regular APIs and admin tools are gated.
 

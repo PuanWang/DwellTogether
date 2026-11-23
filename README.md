@@ -59,7 +59,7 @@ Browser screenshots from the test environment are saved in `docs/desktop-overvie
 
 ## Data and security decisions
 
-Passwords are bcrypt hashed with cost 12; plaintext passwords never enter the database. Sessions are stored in PostgreSQL, regenerated at login, and destroyed at logout. Production cookies are Secure, HttpOnly, SameSite=Lax. Mutating API calls require a custom request header and matching Origin when supplied. No cross-origin access is enabled. Auth routes and all API routes are rate-limited. Helmet supplies browser security headers. Queries are parameterized; household-scoped predicates and server-side membership checks protect records.
+Passwords are bcrypt hashed with cost 12; plaintext passwords never enter the database. Each signed-in account has a PostgreSQL session that ends on logout. Production cookies are Secure, HttpOnly, SameSite=Lax. Mutating API calls require a custom request header and matching Origin when supplied. No cross-origin access is enabled. Auth routes and all API routes are rate-limited. Helmet supplies browser security headers. Queries are parameterized; household-scoped predicates and server-side membership checks protect records.
 
 Every amount is an integer number of USD cents. Equal splitting allocates remaining cents in participant order; custom shares must match the total. Only accepted shares create debts and only accepted payments reduce them. Balances are calculated directly between the original parties, without routing debts through other roommates. Transactions serialize financial decisions and membership changes. Pending repayments reserve the available direct debt.
 
@@ -80,6 +80,10 @@ The server runs as the unprivileged `dwell` system user. Secrets are in root-rea
 - Restore to a NEW empty database: `sudo -u postgres pg_restore --no-owner --role=dwell --dbname=NEW_DATABASE /path/to/backup.dump`; point the app at it after verification. Do not overwrite the live database without a recovery plan.
 
 Course evaluation, peer feedback, video recording, and repository sharing still require the team's participation. See the submission checklist; the app alone is not all course deliverables.
+
+## Switching accounts
+
+Choose **Switch account** beside the avatar, then **Add account** to sign in as another roommate. Choose a name in the same menu to switch back. Each tab remembers its selection on refresh, so two tabs can show different roommates during a demo. Logging out removes the current account from this browser and opens another signed-in account if one is available.
 
 ## Administrator panel
 
