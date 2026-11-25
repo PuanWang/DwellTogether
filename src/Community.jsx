@@ -1,6 +1,6 @@
 import RecurrenceFields from "./RecurrenceFields.jsx";
 import { InsertImageDialog, MessageBody } from "./ChatImages.jsx";
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useId, useRef } from "react";
 import {
   MessageCircle,
   ImagePlus,
@@ -291,11 +291,11 @@ export function Notifications({ api }) {
     </section>
   );
 }
-export function Pagination({ data, reset, next }) {
+export function Pagination({ data, reset, next, latestLabel = "Latest" }) {
   return (
     <div className="v2-actions">
       <button className="button secondary" onClick={reset}>
-        {t("Latest")}
+        {t(latestLabel)}
       </button>
       {data?.hasMore && (
         <button className="button secondary" onClick={next}>
@@ -473,6 +473,7 @@ export function Chat({ api, user, chore }) {
     [busy, setBusy] = useState(false);
   const feed = useRef(null);
   const messageInput = useRef(null);
+  const privacyId = useId();
   const nearBottom = useRef(true);
   const sendAttempt = useRef(null);
   const { data, error, reload, status, newMessages } = useChatFeed(
@@ -485,7 +486,7 @@ export function Chat({ api, user, chore }) {
     if (!before && nearBottom.current && feed.current)
       feed.current.scrollTop = feed.current.scrollHeight;
   }, [before]);
-  useEffect(scrollToLatest, [data?.items?.at(-1)?.id, scrollToLatest]);
+  useEffect(scrollToLatest, [anon, data?.items?.at(-1)?.id, scrollToLatest]);
   useEffect(() => {
     const read = () => {
       if (
@@ -507,13 +508,13 @@ export function Chat({ api, user, chore }) {
     >
       <div className="chat-heading">
         <span className="chat-symbol">
-          <MessageCircle size={22} />
+          <MessageCircle size={22} aria-hidden="true" />
         </span>
-        <div>
+        <div className="chat-heading-copy">
           <h2>
             {chore ? t("Comments") + " · " + chore.title : t("Household chat")}
           </h2>
-          <p className="chat-subtitle">
+          <p className="chat-subtitle" data-status={status}>
             {t(
               status === "live"
                 ? "Live updates"
@@ -523,37 +524,24 @@ export function Chat({ api, user, chore }) {
             )}
           </p>
         </div>
-      </div>
-      <p className="chat-privacy">
-        {t(
-          "Anonymous posts hide your identity from roommates, but administrators can see who posted them.",
-        )}
-      </p>
-      <ErrorBox error={sendError || error} />
-      <Pagination
-        data={data}
-        reset={() => {
-          nearBottom.current = true;
-          setBefore("");
-          if (!before) {
-            if (feed.current)
-              feed.current.scrollTop = feed.current.scrollHeight;
-            reload();
+        <Pagination
+          data={data}
+          latestLabel={
+            newMessages && before ? "New messages · Back to latest" : "Latest"
           }
-        }}
-        next={() => setBefore(data.items[0].id)}
-      />
-      {newMessages && before && (
-        <button
-          className="button secondary"
-          onClick={() => {
+          reset={() => {
             nearBottom.current = true;
             setBefore("");
+            if (!before) {
+              if (feed.current)
+                feed.current.scrollTop = feed.current.scrollHeight;
+              reload();
+            }
           }}
-        >
-          {t("New messages · Back to latest")}
-        </button>
-      )}
+          next={() => setBefore(data.items[0].id)}
+        />
+      </div>
+      <ErrorBox error={sendError || error} />
       <div
         className="chat-feed"
         ref={feed}
@@ -677,24 +665,32 @@ export function Chat({ api, user, chore }) {
           <div className="composer-actions">
             <button
               type="button"
-              className="text-button"
+              className="text-button composer-image"
               aria-haspopup="dialog"
+              aria-label={t("Insert image")}
+              title={t("Insert image")}
               disabled={busy || status === "revoked"}
               onClick={() => setInsertingImage(true)}
             >
               <ImagePlus size={18} aria-hidden="true" />
-              {t("Insert image")}
+              <span>{t("Insert image")}</span>
             </button>
+            <div className="composer-identity">
+              <label>
+                <input
+                  type="checkbox"
+                  aria-describedby={privacyId}
+                  checked={anon}
+                  disabled={busy}
+                  onChange={(e) => setAnon(e.target.checked)}
+                />
+                {t("Post anonymously")}
+              </label>
+              <small id={privacyId} className="composer-privacy" hidden={!anon}>
+                {t("Roommates won't see your name. Admins can.")}
+              </small>
+            </div>
             <small>{[...body].length}/1000</small>
-            <label>
-              <input
-                type="checkbox"
-                checked={anon}
-                disabled={busy}
-                onChange={(e) => setAnon(e.target.checked)}
-              />{" "}
-              {t("Post anonymously")}
-            </label>
             <button
               className="button primary"
               disabled={

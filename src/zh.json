@@ -424,7 +424,7 @@
   "I understand and want to leave.": "我已了解，确认退出。",
   "Comments": "留言",
   "Household chat": "家庭聊天",
-  "Anonymous posts hide your identity from roommates, but administrators can see who posted them.": "匿名发言对室友隐藏身份，但管理员可以查看真实作者。",
+  "Roommates won't see your name. Admins can.": "仅对室友匿名，管理员可见作者。",
   "Insert image": "插入图片",
   "Upload to Postimages": "上传到 Postimages 图床",
   "Paste the direct link from your image host. You can also type [img]https://…[/img] in your message.": "粘贴图床提供的图片直链。也可以直接在消息中输入 [img]https://…[/img]。",

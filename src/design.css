@@ -1352,16 +1352,22 @@ input[type="checkbox"] {
   display: flex;
   align-items: center;
   gap: 13px;
-  padding: 22px 24px 0;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--line);
 }
 .chat-symbol {
   display: grid;
+  flex: none;
   place-items: center;
   background: #f3ece2;
   color: #886746;
   width: 44px;
   height: 44px;
   border-radius: 14px;
+}
+.chat-heading-copy {
+  flex: 1;
+  min-width: 0;
 }
 .chat-heading h2 {
   font-size: 20px;
@@ -1371,21 +1377,26 @@ input[type="checkbox"] {
   font-size: 13px;
   margin: 2px 0 0;
 }
-.chat-panel .chat-privacy {
-  font-size: 12px;
-  padding: 12px 24px;
-  background: #faf9f5;
-  margin: 18px 0 0;
-  border-top: 1px solid var(--line);
+.chat-subtitle[data-status="live"]::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 6px;
+  vertical-align: 0.12em;
+  border-radius: 50%;
+  background: var(--success);
 }
-.chat-panel > .v2-actions {
-  padding: 10px 24px;
-  border-bottom: 1px solid var(--line);
+.chat-heading .v2-actions {
+  justify-content: flex-end;
+  max-width: 50%;
+  gap: 6px;
 }
-.chat-panel > .v2-actions .button {
+.chat-heading .button {
   min-height: 36px;
   padding: 6px 12px;
   font-size: 12px;
+  white-space: normal;
 }
 .chat-panel > .form-error {
   margin: 12px 24px;
@@ -1464,27 +1475,34 @@ input[type="checkbox"] {
   background: #fbfaf7;
 }
 .composer-actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 14px;
   width: 100%;
-  flex-wrap: wrap;
 }
 .composer-actions small {
   font-size: 12px;
 }
+.composer-identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
 .composer-actions label {
+  width: fit-content;
+  min-height: 32px;
+  cursor: pointer;
   font-size: 13px;
   display: flex;
   align-items: center;
   gap: 7px;
 }
 .composer-actions input {
+  flex: none;
   width: 17px;
   height: 17px;
-}
-.composer-actions .button {
-  margin-left: auto;
 }
 .comment-panel {
   max-height: none;
@@ -2053,7 +2071,13 @@ input[type="checkbox"] {
     padding: 0;
   }
   .chat-heading {
-    padding: 19px 18px 0;
+    gap: 8px;
+    padding: 12px 16px;
+  }
+  .chat-symbol {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
   }
   .chat-heading h2 {
     font-size: 18px;
@@ -2061,12 +2085,8 @@ input[type="checkbox"] {
   .chat-heading .chat-subtitle {
     font-size: 12px;
   }
-  .chat-panel .chat-privacy {
-    padding: 12px 18px;
-    font-size: 12px;
-  }
-  .chat-panel > .v2-actions {
-    padding: 8px 18px;
+  .chat-heading .button {
+    padding-inline: 8px;
   }
   .chat-feed {
     padding: 18px;
@@ -2085,7 +2105,7 @@ input[type="checkbox"] {
     padding: 14px 18px;
   }
   .composer-actions {
-    gap: 8px 12px;
+    gap: 8px;
   }
   .composer-actions label {
     font-size: 12px;
@@ -2099,7 +2119,29 @@ input[type="checkbox"] {
     padding: 10px 12px;
   }
 }
+@media (max-width: 480px) {
+  .composer-image {
+    width: 36px;
+    justify-content: center;
+  }
+  .composer-image span {
+    display: none;
+  }
+  .composer-identity {
+    display: contents;
+  }
+  .composer-privacy {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
 @media (max-width: 360px) {
+  .chat-symbol {
+    display: none;
+  }
+  .chat-heading .v2-actions {
+    max-width: 60%;
+  }
   main {
     padding-left: 14px;
     padding-right: 14px;
@@ -2172,8 +2214,6 @@ input[type="checkbox"] {
   min-height: 0;
 }
 .chat-workspace .chat-heading,
-.chat-workspace .chat-privacy,
-.chat-workspace .chat-panel > .v2-actions,
 .chat-workspace .chat-composer {
   flex-shrink: 0;
 }
@@ -2185,12 +2225,6 @@ input[type="checkbox"] {
 @media (max-width: 760px) {
   .chat-workspace > main {
     padding: 12px 16px;
-  }
-  .chat-workspace .chat-heading {
-    padding: 14px 18px 0;
-  }
-  .chat-workspace .chat-privacy {
-    margin-top: 14px;
   }
   .chat-workspace .chat-composer {
     padding-top: 12px;
