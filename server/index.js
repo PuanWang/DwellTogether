@@ -1,6 +1,6 @@
 import express from "express";
 import { createChatEvents } from "./chat-events.js";
-import { domainRouter, generate, tx } from "./domain.js";
+import { domainRouter, generateDue, sessionUser, tx } from "./domain.js";
 import { adminRouter } from "./admin.js";
 import { normalizeEmail, checkRegistration } from "./registration.js";
 import session from "express-session";
@@ -68,6 +68,9 @@ app.use(
 app.use("/api", (req, res, next) => {
   res.set("Cache-Control", "no-store");
   if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+    req.body ??= {};
+    if (Array.isArray(req.body) || typeof req.body !== "object")
+      return res.status(400).json({ error: "Invalid record." });
     const origin = req.get("origin");
     if (
       origin &&
@@ -258,17 +261,7 @@ app.post("/api/auth/password", async (req, res) => {
     throw fail("Choose a new password different from the current password.");
   const hash = await bcrypt.hash(password, 12);
   await tx(pool, async (c) => {
-    const fresh = (
-      await c.query("SELECT session_version,disabled FROM users WHERE id=$1", [
-        req.user.id,
-      ])
-    ).rows[0];
-    if (
-      !fresh ||
-      fresh.disabled ||
-      fresh.session_version !== req.user.session_version
-    )
-      throw fail("Please log in to continue.", 401);
+    await sessionUser(c, req, true);
     await c.query(
       "UPDATE users SET password_hash=$1,must_change_password=false,session_version=session_version+1 WHERE id=$2",
       [hash, req.user.id],
@@ -308,10 +301,18 @@ const server = app.listen(Number(process.env.PORT) || 3000, "127.0.0.1", () =>
     "DwellTogether listening on 127.0.0.1:" + (process.env.PORT || 3000),
   ),
 );
-const recurringTimer = setInterval(
-  () => tx(pool, generate).catch(console.error),
-  60_000,
-);
+let generating = false;
+const recurringTimer = setInterval(async () => {
+  if (generating) return;
+  generating = true;
+  try {
+    await generateDue(pool);
+  } catch (error) {
+    console.error(error);
+  } finally {
+    generating = false;
+  }
+}, 60_000);
 recurringTimer.unref();
 for (const signal of ["SIGTERM", "SIGINT"])
   process.on(signal, () => {

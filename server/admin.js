@@ -1,4 +1,12 @@
-import { leave, notify, ledger, event } from "./domain.js";
+import {
+  leave,
+  notify,
+  event,
+  releaseAssignments,
+  sessionUser,
+  tx,
+  id as number,
+} from "./domain.js";
 import { installAdminV2 } from "./admin-v2.js";
 import { Router } from "express";
 import { randomBytes } from "node:crypto";
@@ -27,35 +35,15 @@ export function adminRouter(pool) {
       },
     }),
   );
-  const number = (v) => {
-    const n = Number(v);
-    if (!Number.isSafeInteger(n) || n < 1) throw fail("Invalid record.");
-    return n;
-  };
   const text = (v, max) => {
     if (typeof v !== "string" || !v.trim() || v.trim().length > max)
       throw fail(`Enter a name up to ${max} characters.`);
     return v.trim();
   };
   async function change(req, action, type, fn) {
-    const c = await pool.connect();
-    try {
-      await c.query("BEGIN");
-      // Serialize permission changes, then recheck the actor inside the transaction.
-      await c.query("SELECT pg_advisory_xact_lock(4092026)");
-      const {
-        rows: [actor],
-      } = await c.query(
-        "SELECT is_admin,disabled,must_change_password,session_version FROM users WHERE id=$1",
-        [req.user.id],
-      );
-      if (
-        !actor?.is_admin ||
-        actor.disabled ||
-        actor.must_change_password ||
-        actor.session_version !== (req.session.version ?? 0)
-      )
-        throw fail("Administrator access is required.", 403);
+    return tx(pool, async (c) => {
+      const actor = await sessionUser(c, req);
+      if (!actor.is_admin) throw fail("Administrator access is required.", 403);
       const result = await fn(c, number(req.params.id ?? 1));
       await c.query(
         "INSERT INTO admin_audit(actor_id,action,target_type,target_id,details) VALUES($1,$2,$3,$4,$5)",
@@ -67,20 +55,14 @@ export function adminRouter(pool) {
           JSON.stringify(result.audit),
         ],
       );
-      await c.query("COMMIT");
       return result.value;
-    } catch (e) {
-      await c.query("ROLLBACK");
-      throw e;
-    } finally {
-      c.release();
-    }
+    });
   }
   router.get("/overview", async (req, res) => {
     const {
       rows: [counts],
     } = await pool.query(
-      `SELECT (SELECT count(*)::int FROM users) AS users,(SELECT count(*)::int FROM users WHERE disabled) AS disabled_users,(SELECT count(*)::int FROM users WHERE is_admin AND NOT disabled) AS administrators,(SELECT count(*)::int FROM households) AS households,(SELECT count(*)::int FROM chores WHERE completed_at IS NULL) AS open_chores,(SELECT count(*)::int FROM expenses) AS expenses`,
+      `SELECT (SELECT count(*)::int FROM users) AS users,(SELECT count(*)::int FROM users WHERE disabled) AS disabled_users,(SELECT count(*)::int FROM users WHERE is_admin AND NOT disabled) AS administrators,(SELECT count(*)::int FROM households) AS households,(SELECT count(*)::int FROM chores c JOIN households h ON h.id=c.household_id WHERE c.completed_at IS NULL AND c.deleted_at IS NULL AND h.archived_at IS NULL) AS open_chores,(SELECT count(*)::int FROM expenses) AS expenses`,
     );
     res.json(counts);
   });
@@ -124,7 +106,7 @@ export function adminRouter(pool) {
           const {
             rows: [u],
           } = await c.query(
-            "SELECT id,is_admin,disabled FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE",
+            "SELECT id,is_admin,disabled,household_id FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE",
             [uid],
           );
           if (!u) throw fail("User not found.", 404);
@@ -148,15 +130,16 @@ export function adminRouter(pool) {
             `UPDATE users SET ${field}=$1 WHERE id=$2 RETURNING id,name,email,is_admin,disabled`,
             [value, uid],
           );
-          if (field === "disabled" && value)
+          if (field === "disabled" && value) {
+            await releaseAssignments(c, u.household_id, uid);
             await c.query(
               "UPDATE users SET session_version=session_version+1 WHERE id=$1",
               [uid],
             );
-          if (field === "disabled" && value)
             await c.query("DELETE FROM session WHERE sess->>'userId'=$1", [
               String(uid),
             ]);
+          }
           return {
             value: updated,
             audit: { field, before: u[field], after: value },
@@ -409,6 +392,36 @@ export function adminRouter(pool) {
             throw fail("Keep at least one active administrator.", 409);
         }
         const counts = await impact(c, "user", uid);
+        // A closed account cannot approve or collect a new debt. Keep every
+        // existing decision and payment, withdrawing only undecided shares.
+        const { rows: withdrawn } = await c.query(
+          `UPDATE expense_shares s SET status='withdrawn', decided_at=now()
+           FROM expenses e WHERE s.expense_id=e.id AND e.voided_at IS NULL
+             AND s.status='pending' AND (e.payer_id=$1 OR s.user_id=$1)
+           RETURNING e.id,e.household_id,e.title,e.payer_id,s.user_id`,
+          [uid],
+        );
+        for (const share of withdrawn) {
+          await event(
+            c,
+            share.household_id,
+            req.user.id,
+            "expense.account_closed",
+            share.id,
+            null,
+            { closed_account: uid, user_id: share.user_id, title: share.title },
+          );
+          await notify(
+            c,
+            share.household_id,
+            "expense.account_closed",
+            {
+              title: share.title,
+              expense_id: share.id,
+            },
+            [share.payer_id === uid ? share.user_id : share.payer_id],
+          );
+        }
         await leave(c, u);
         await c.query("DELETE FROM session WHERE sess->>'userId'=$1", [
           String(uid),

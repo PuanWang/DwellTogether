@@ -155,7 +155,13 @@ test("live chat shares a stream, stays idle, recovers offline and retries withou
       b.getByRole("button", { name: "Older", exact: true }),
     ).toBeVisible();
     await b.getByRole("button", { name: "Older", exact: true }).click();
-    await expect(b.locator(".chat-feed")).toContainText("Older record 1");
+    await expect(b.locator(".message-body").first()).toHaveText(
+      "While you were offline",
+    );
+    await expect(b.locator(".message-body").last()).toHaveText(
+      "Older record 15",
+    );
+    await expect(b.getByText("Older record 1", { exact: true })).toBeVisible();
     await a.getByLabel("Message", { exact: true }).fill("Stay on history");
     await a.getByRole("button", { name: "Send", exact: true }).click();
     await expect(

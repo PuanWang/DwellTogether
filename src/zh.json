@@ -645,5 +645,12 @@
   "The order loops. New roommates join automatically; roommates who leave or are disabled are skipped.": "按此顺序循环。新舍友自动加入，已退出或停用的成员会被跳过。",
   "Choose a valid assignment mode.": "请选择有效的分配方式。",
   "Choose an active roommate to start the rotation.": "请选择一位有效的舍友作为轮换起点。",
-  "Rotation requires a recurring chore.": "轮流负责需要设置重复间隔。"
+  "Rotation requires a recurring chore.": "轮流负责需要设置重复间隔。",
+  "Your household changed. Refresh before continuing.": "当前家庭已变更，请刷新页面后再继续。",
+  "This submission ID has already been used for different details.": "该提交编号已用于其他内容，请核对记录后重试。",
+  "This chore has already changed. Refresh and try again.": "该家务的状态已经改变，请刷新后重试。",
+  "Saved. Refresh the page to see the latest changes.": "已保存。请刷新页面查看最新记录。",
+  "The member list changed. Reopen this form to review the split.": "成员列表已变更，请重新打开表单核对分摊。",
+  "Payment recorded. Waiting for the ledger to refresh.": "还款已记录，正在等待账本刷新。",
+  "Pending share withdrawn because an account was closed: {1}": "因账号已关闭，待确认的分摊已撤回：{1}"
 }

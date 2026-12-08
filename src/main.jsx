@@ -1,4 +1,5 @@
 import Modal from "./Modal.jsx";
+import { useSubmission } from "./submission.js";
 import RecurrenceFields from "./RecurrenceFields.jsx";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -45,10 +46,13 @@ const money = (n) =>
     style: "currency",
     currency: "USD",
   }).format(n / 100);
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+const householdDate = (timeZone) =>
+  new Intl.DateTimeFormat("sv-SE", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 const dateLabel = (d) =>
   new Date(d + "T12:00:00").toLocaleDateString(locale(), {
     month: "short",
@@ -66,9 +70,10 @@ const initials = (n) =>
     .slice(0, 2)
     .join("")
     .toUpperCase();
-async function request(url, method = "GET", body, accountId) {
+async function request(url, method = "GET", body, accountId, signal) {
   const r = await fetch("/api" + url, {
     method,
+    signal,
     headers: {
       "Content-Type": "application/json",
       "X-Dwell-Request": "1",
@@ -306,9 +311,9 @@ function AccountPicker({ active, onSelect, onAdd, onClose }) {
 
 function App({ accountId, switchButton, onSessionEnd }) {
   // Each mounted workspace owns its API client, including in-flight callbacks.
-  const [api] = useState(() => async (url, method, body) => {
+  const [api] = useState(() => async (url, method, body, signal) => {
     try {
-      return await request(url, method, body, accountId);
+      return await request(url, method, body, accountId, signal);
     } catch (e) {
       if (e.status === 401 || (url === "/auth/me" && e.status === 403))
         onSessionEnd();
@@ -334,12 +339,36 @@ function App({ accountId, switchButton, onSessionEnd }) {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setToast(null), undo ? 10000 : 5000);
   }
+  const refreshId = useRef(0);
+  const lastHousehold = useRef(null);
+  const drafts = useRef(new Map());
   async function refresh() {
+    const current = ++refreshId.current;
     const { user: u } = await api("/auth/me");
+    if (current !== refreshId.current) return;
+    const next =
+      u.household_id && !u.must_change_password
+        ? await api("/household?household_id=" + u.household_id)
+        : null;
+    if (current !== refreshId.current) return;
+    if (lastHousehold.current !== u.household_id) {
+      lastHousehold.current = u.household_id;
+      setModal(null);
+      setToast(null);
+      setPage("overview");
+    }
     setUser(u);
-    if (u.household_id && !u.must_change_password)
-      setData(await api("/household"));
-    else setData(null);
+    setData(next);
+    setError("");
+  }
+  async function refreshAfterSave() {
+    try {
+      await refresh();
+      return true;
+    } catch {
+      notify("Saved. Refresh the page to see the latest changes.");
+      return false;
+    }
   }
   useEffect(() => {
     refresh()
@@ -361,22 +390,25 @@ function App({ accountId, switchButton, onSessionEnd }) {
       window.removeEventListener("focus", reload);
     };
   }, [user?.id, user?.household_id]);
-  async function mutate(url, method, body, message) {
+  async function mutate(url, method, body, message, submit) {
     setBusy(true);
     try {
-      await api(url, method, body);
-      await refresh();
-      if (message) notify(message);
-      return true;
+      if (submit) await submit(api, url, body);
+      else await api(url, method, body);
+      const refreshed = await refreshAfterSave();
+      if (refreshed && message) notify(message);
+      return refreshed;
     } finally {
       setBusy(false);
     }
   }
   async function toggle(c) {
     try {
-      await mutate("/chores/" + c.id, "PATCH", {
+      const updated = await mutate("/chores/" + c.id, "PATCH", {
         completed: !c.completed_at,
+        completion_version: c.completion_version,
       });
+      if (!updated) return;
       notify(
         c.completed_at
           ? "Chore moved back to to-do."
@@ -388,6 +420,7 @@ function App({ accountId, switchButton, onSessionEnd }) {
               "PATCH",
               {
                 completed: !!c.completed_at,
+                completion_version: c.completion_version + 1,
               },
               "Change undone.",
             );
@@ -493,6 +526,7 @@ function App({ accountId, switchButton, onSessionEnd }) {
     );
   const name = (id) =>
     data.members.find((m) => m.id === id)?.name || t("Unassigned");
+  const today = householdDate(data.household.timezone);
   const activeChores = data.chores.filter((c) => !c.completed_at),
     done = data.chores.length - activeChores.length;
   function ChoreRow({ chore: c }) {
@@ -535,18 +569,18 @@ function App({ accountId, switchButton, onSessionEnd }) {
             "badge " +
             (c.completed_at
               ? "green"
-              : c.due_date < today()
+              : c.due_date < today
                 ? "red"
-                : c.due_date === today()
+                : c.due_date === today
                   ? "amber"
                   : "neutral")
           }
         >
           {c.completed_at
             ? t("Done")
-            : c.due_date < today()
+            : c.due_date < today
               ? t("Overdue")
-              : c.due_date === today()
+              : c.due_date === today
                 ? t("Today")
                 : t("Upcoming")}
         </span>
@@ -747,7 +781,7 @@ function App({ accountId, switchButton, onSessionEnd }) {
                   <strong>
                     {
                       data.chores.filter(
-                        (c) => !c.completed_at && c.due_date < today(),
+                        (c) => !c.completed_at && c.due_date < today,
                       ).length
                     }
                   </strong>{" "}
@@ -811,12 +845,14 @@ function App({ accountId, switchButton, onSessionEnd }) {
               user={user}
               onAdd={() => setModal({ type: "expense" })}
               initialView={ledgerView}
-              afterChange={refresh}
+              afterChange={refreshAfterSave}
+              latestExpense={data.expenses[0]?.id}
             />
           )}
           {page === "chat" && (
             <Chat
               key={`${user.id}:${user.household_id}`}
+              drafts={drafts}
               api={api}
               user={user}
             />
@@ -867,7 +903,13 @@ function App({ accountId, switchButton, onSessionEnd }) {
                             {t("open chores")}
                           </small>
                         </span>
-                        <span className="badge green">{t("Roommate")}</span>
+                        <span
+                          className={
+                            m.disabled ? "badge neutral" : "badge green"
+                          }
+                        >
+                          {t(m.disabled ? "Disabled" : "Roommate")}
+                        </span>
                       </div>
                     ))}
                 </section>
@@ -1346,10 +1388,17 @@ function ModalContent({
   const [error, setError] = useState("");
   const name = (id) =>
     data.members.find((m) => m.id === id)?.name || t("Unassigned");
+  const submitExpense = useSubmission();
   async function save(url, method, body, message) {
     setError("");
     try {
-      await mutate(url, method, body, message);
+      await mutate(
+        url,
+        method,
+        body,
+        message,
+        url === "/expenses" ? submitExpense : null,
+      );
       close();
     } catch (e) {
       setError(e.message);
@@ -1477,7 +1526,10 @@ function ModalContent({
           save(
             "/chores" + (c ? "/" + c.id : ""),
             c ? "PATCH" : "POST",
-            Object.fromEntries(new FormData(e.currentTarget)),
+            {
+              ...Object.fromEntries(new FormData(e.currentTarget)),
+              household_id: data.household.id,
+            },
             c ? "Chore updated." : "Chore added. A clearer plan for everyone.",
           );
         }}
@@ -1505,7 +1557,7 @@ function ModalContent({
             >
               <option value="">{t("Unassigned")}</option>
               {data.members
-                .filter((m) => m.active)
+                .filter((m) => m.active && !m.disabled)
                 .map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
@@ -1521,7 +1573,9 @@ function ModalContent({
               required
               min="2000-01-01"
               max="2100-12-31"
-              defaultValue={c?.due_date || today()}
+              defaultValue={
+                c?.due_date || householdDate(data.household.timezone)
+              }
             />
           </Field>
         </div>
@@ -1589,7 +1643,10 @@ function ModalContent({
   return null;
 }
 function ExpenseForm({ data: allData, user, busy, save, error, close }) {
-  const data = { ...allData, members: allData.members.filter((m) => m.active) };
+  const data = {
+    ...allData,
+    members: allData.members.filter((m) => m.active && !m.disabled),
+  };
   const [total, setTotal] = useState(""),
     [mode, setMode] = useState("equal"),
     [selected, setSelected] = useState(data.members.map((m) => m.id)),
@@ -1597,6 +1654,9 @@ function ExpenseForm({ data: allData, user, busy, save, error, close }) {
   const toCents = (v) =>
     /^\d+(\.\d{0,2})?$/.test(String(v)) ? Math.round(Number(v) * 100) : 0;
   const totalCents = toCents(total);
+  const participantsAvailable = selected.every((id) =>
+    data.members.some((m) => m.id === id),
+  );
   const shares = selected.map((id, i) => ({
     user_id: id,
     amount:
@@ -1607,7 +1667,10 @@ function ExpenseForm({ data: allData, user, busy, save, error, close }) {
   }));
   const allocated = shares.reduce((s, x) => s + x.amount, 0);
   const valid =
-    totalCents > 0 && selected.length > 0 && allocated === totalCents;
+    participantsAvailable &&
+    totalCents > 0 &&
+    selected.length > 0 &&
+    allocated === totalCents;
   return (
     <form
       className="modal-body"
@@ -1618,6 +1681,7 @@ function ExpenseForm({ data: allData, user, busy, save, error, close }) {
           "/expenses",
           "POST",
           {
+            household_id: data.household.id,
             title: f.title,
             amount: total,
             payer_id: f.payer_id,
@@ -1631,7 +1695,14 @@ function ExpenseForm({ data: allData, user, busy, save, error, close }) {
         );
       }}
     >
-      <p>{t("For the things that make your home work.")}</p>
+      <p>
+        {t("Household")} · {data.household.name}
+      </p>
+      {!participantsAvailable && (
+        <p role="alert" className="form-error">
+          {t("The member list changed. Reopen this form to review the split.")}
+        </p>
+      )}
       <Field label={t("What was it for?")}>
         <input
           name="title"

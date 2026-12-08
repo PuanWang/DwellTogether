@@ -1,5 +1,15 @@
 # Verification
 
+## Audit fixes — December 8, 2026
+
+The production build and all 31 Node tests passed in an isolated copy with its own PostgreSQL database. A separate upgrade check applied the schema from `24f0d11`, inserted a fixed schedule without an assignee, then applied the updated schema twice. The invalid schedule remained paused. The upgrade preserves existing financial decisions and repayments.
+
+The [API tests](../tests/api.test.js) cover stale household requests, retrying expenses and partial repayments, session logout during a lock wait, completion and undo races, disabled and departed members, account closure, input validation and administrator counts. A separate two-household check held one household lock while the worker generated the other household's task. After release, concurrent workers produced exactly one task and one notification per household.
+
+All 17 Chromium scenarios passed. The [browser regressions](../tests/browser/regressions.spec.js) cover changing households in another tab, late ledger responses, lost write responses, failed refreshes and Chicago dates in a browser set to Shanghai. The [chat scenario](../tests/browser/chat.spec.js) also checks the history boundary after a burst of 65 messages. The run included mobile layouts, both languages and the existing automated accessibility checks.
+
+Deploy the frontend and backend together. Existing browser tabs must reload before sending messages or creating expenses. See [household context and retries](API.md#household-context-and-retries) for the request fields and behavior of older clients.
+
 ## Recurring chore labels — December 8, 2026
 
 A repeat interval of one displays `Every day` or `Every week` in English. The production build and all four Chromium checks for recurrence, rotation, and language passed. The [recurrence browser test](../tests/browser/recurrence.spec.js) covers both singular labels, plural intervals, and the existing Simplified Chinese labels.

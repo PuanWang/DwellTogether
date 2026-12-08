@@ -61,6 +61,7 @@ test("mobile dashboard reviews, separate debts, bilingual navigation and chat", 
     }
     async function expense(payer, receiver, title, amount, accept = true) {
       const e = await payer.call("/expenses", {
+        household_id: home.id,
         title,
         amount,
         payer_id: payer.user.id,
@@ -92,10 +93,12 @@ test("mobile dashboard reviews, separate debts, bilingual navigation and chat", 
       });
     }
     await b.call("/messages", {
+      household_id: home.id,
       body: "今晚一起做饭吗？冰箱里还有番茄和鸡蛋。",
       anonymous: false,
     });
     await a.call("/messages", {
+      household_id: home.id,
       body: "好呀，我回来顺路买点水果 🍊",
       anonymous: false,
     });

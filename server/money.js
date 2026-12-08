@@ -1,4 +1,6 @@
 export function cents(value) {
+  if (typeof value !== "string" && typeof value !== "number")
+    throw new Error("Invalid amount.");
   const s = String(value);
   if (!/^\d{1,7}(\.\d{1,2})?$/.test(s))
     throw new Error("Enter a valid amount with up to two decimal places.");

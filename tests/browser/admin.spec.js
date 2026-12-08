@@ -75,6 +75,12 @@ test("admin permissions, account session revocation, household controls and audi
     await expect(
       page.getByRole("heading", { name: "Admin panel", exact: true }),
     ).toBeVisible();
+    await expect(page.locator(".admin-record").first()).toBeVisible();
+    await page.getByRole("button", { name: "Users", exact: true }).click();
+    await expect(page.locator(".admin-record").first()).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Refresh", exact: true }),
+    ).toBeEnabled();
     await page.getByLabel("Search users").fill(`member-${suffix}@test.invalid`);
     await page.getByRole("button", { name: "Search", exact: true }).click();
     await expect(page.locator(".admin-record")).toHaveCount(1);

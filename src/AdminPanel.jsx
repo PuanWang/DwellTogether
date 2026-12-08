@@ -178,6 +178,10 @@ export default function AdminPanel({ api, user }) {
                 aria-current={tab === key ? "page" : undefined}
                 className={tab === key ? "selected" : ""}
                 onClick={() => {
+                  if (key === tab && page === 1 && !search) {
+                    setQ("");
+                    return;
+                  }
                   setList(null);
                   setLoading(true);
                   setTab(key);

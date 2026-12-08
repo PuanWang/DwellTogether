@@ -23,7 +23,9 @@ export function useChatEvents(user, onEvent, enabled = true) {
         if (closed || connection.status === "revoked") return;
         clearTimeout(timer);
         connection.source?.close();
-        const source = new EventSource(`/api/chat/events?account=${user.id}`);
+        const source = new EventSource(
+          `/api/chat/events?account=${user.id}&household_id=${user.household_id}`,
+        );
         connection.source = source;
         source.addEventListener("ready", () => {
           attempts = 0;
@@ -137,7 +139,7 @@ export function useChatFeed(api, user, choreId, before) {
       full = false,
       snapshot = null,
       retry;
-    const query = new URLSearchParams();
+    const query = new URLSearchParams({ household_id: user.household_id });
     if (choreId) query.set("chore_id", choreId);
     if (before) query.set("before", before);
     setData(null);
@@ -160,6 +162,13 @@ export function useChatFeed(api, user, choreId, before) {
           if (!replace) params.set("after", snapshot.items.at(-1)?.id || 0);
           const result = await api("/messages?" + params);
           if (!active) return;
+          // On a forward query, hasMore means newer messages are still missing.
+          // Fetch the latest page before exposing its backward cursor.
+          if (!replace && result.hasMore) {
+            pending = true;
+            full = true;
+            continue;
+          }
           if (replace) snapshot = result;
           else {
             const merged = new Map(snapshot.items.map((m) => [m.id, m]));
@@ -169,7 +178,6 @@ export function useChatFeed(api, user, choreId, before) {
               items: items.slice(-50),
               hasMore: snapshot.hasMore || items.length > 50,
             };
-            pending ||= result.hasMore;
           }
           setData(snapshot);
           setError("");

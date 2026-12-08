@@ -1,6 +1,14 @@
+import { useSubmission } from "./submission.js";
 import RecurrenceFields from "./RecurrenceFields.jsx";
 import { InsertImageDialog, MessageBody } from "./ChatImages.jsx";
-import React, { useState, useEffect, useCallback, useId, useRef } from "react";
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useId,
+  useRef,
+  useMemo,
+} from "react";
 import {
   MessageCircle,
   ImagePlus,
@@ -24,30 +32,48 @@ export const cash = (n) =>
     currency: "USD",
   }).format((n || 0) / 100);
 export const when = (d) => (d ? new Date(d).toLocaleString(locale()) : "—");
-export function useFeed(api, url, interval = 0) {
-  const [data, setData] = useState(null),
-    [error, setError] = useState("");
+export function useFeed(api, url, interval = 0, revision) {
+  // An action can finish after its household has been switched away. Give
+  // every URL its own lifetime, including manually triggered reloads.
+  const scope = useMemo(() => ({ active: true, controller: null }), [api, url]);
+  const [result, setResult] = useState(null);
   const reload = useCallback(async () => {
+    if (!scope.active) return;
+    scope.controller?.abort();
+    const controller = new AbortController();
+    scope.controller = controller;
     try {
-      const d = await api(url);
-      setData(d);
-      setError("");
-      return d;
+      const data = await api(url, "GET", undefined, controller.signal);
+      if (controller.signal.aborted) return;
+      setResult({ scope, data, error: "" });
+      return data;
     } catch (e) {
-      setError(e.message);
+      if (!controller.signal.aborted)
+        setResult((old) => ({
+          scope,
+          data: old?.scope === scope ? old.data : null,
+          error: e.message,
+        }));
+    } finally {
+      if (scope.controller === controller) scope.controller = null;
     }
-  }, [api, url]);
+  }, [api, url, scope]);
   useEffect(() => {
-    setData(null);
+    scope.active = true;
     reload();
     const tick = interval
       ? setInterval(() => {
-          if (!document.hidden) reload();
+          if (!document.hidden && !scope.controller) reload();
         }, interval)
       : null;
-    return () => clearInterval(tick);
-  }, [reload, interval]);
-  return { data, error, reload, setError };
+    return () => {
+      clearInterval(tick);
+      scope.active = false;
+      scope.controller?.abort();
+    };
+  }, [reload, scope, interval, revision]);
+  const current = result?.scope === scope ? result : null;
+  return { data: current?.data ?? null, error: current?.error ?? "", reload };
 }
 export function ErrorBox({ error }) {
   return error ? (
@@ -77,6 +103,15 @@ export function Action({
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const submit = useSubmission();
+  const [paymentSaved, setPaymentSaved] = useState(false);
+  // Do not re-enable a confirmed payment while the balance is still stale.
+  if (paymentSaved)
+    return (
+      <p role="status">
+        {t("Payment recorded. Waiting for the ledger to refresh.")}
+      </p>
+    );
   return (
     <form
       className="action-form"
@@ -86,12 +121,17 @@ export function Action({
         setBusy(true);
         setError("");
         try {
-          await api(url, method, {
-            ...body,
-            ...Object.fromEntries(new FormData(form)),
-          });
+          const fields = { ...body, ...Object.fromEntries(new FormData(form)) };
+          if (url === "/repayments") {
+            await submit(api, url, fields);
+            setPaymentSaved(true);
+          } else await api(url, method, fields);
           form.reset();
-          await after?.();
+          try {
+            await after?.();
+          } catch {
+            setError("Saved. Refresh the page to see the latest changes.");
+          }
         } catch (e) {
           setError(e.message);
         } finally {
@@ -177,6 +217,8 @@ const kinds = {
   "expense.request": "{0} requests your confirmation: {1}",
   "expense.accepted": "{0} accepted the expense: {1}",
   "expense.rejected": "{0} rejected the expense: {1}",
+  "expense.account_closed":
+    "Pending share withdrawn because an account was closed: {1}",
   "expense.withdrawn": "{0} withdrew the pending request: {1}",
   "expense.created": "Expense submitted",
   "expense.void": "Expense voided: {1}",
@@ -337,7 +379,12 @@ export function Badges({ api, user, chat = false }) {
             lastSeen = Number(localStorage.getItem(key)) || 0;
           } catch {}
           const d = await api(
-            chat ? "/chat/unread?after=" + lastSeen : "/notifications",
+            chat
+              ? "/chat/unread?after=" +
+                  lastSeen +
+                  "&household_id=" +
+                  user.household_id
+              : "/notifications",
           );
           if (active) setCount(chat ? d.count : d.unread);
         } while (pending && active);
@@ -388,6 +435,7 @@ export function Invitations({ api, user, after }) {
       <Action
         api={api}
         url="/invitations"
+        body={{ household_id: user.household_id }}
         after={() => {
           setBefore("");
           reload();
@@ -451,6 +499,7 @@ export function Invitations({ api, user, after }) {
       <Action
         api={api}
         url="/household/leave"
+        body={{ household_id: user.household_id }}
         after={after}
         label="Leave household"
         danger
@@ -463,11 +512,12 @@ export function Invitations({ api, user, after }) {
     </section>
   );
 }
-export function Chat({ api, user, chore }) {
+export function Chat({ api, user, chore, drafts }) {
+  const draft = drafts?.current.get(user.household_id);
   const [before, setBefore] = useState(""),
     [report, setReport] = useState(null),
-    [body, setBody] = useState(""),
-    [anon, setAnon] = useState(false),
+    [body, setBody] = useState(draft?.body ?? ""),
+    [anon, setAnon] = useState(draft?.anon ?? false),
     [insertingImage, setInsertingImage] = useState(false),
     [sendError, setSendError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -475,7 +525,12 @@ export function Chat({ api, user, chore }) {
   const messageInput = useRef(null);
   const privacyId = useId();
   const nearBottom = useRef(true);
-  const sendAttempt = useRef(null);
+  const send = useSubmission();
+  useEffect(() => {
+    if (!drafts) return;
+    if (body) drafts.current.set(user.household_id, { body, anon });
+    else drafts.current.delete(user.household_id);
+  }, [body, anon, drafts, user.household_id]);
   const { data, error, reload, status, newMessages } = useChatFeed(
     api,
     user,
@@ -619,19 +674,14 @@ export function Chat({ api, user, chore }) {
             if (busy) return;
             setBusy(true);
             setSendError("");
-            const content = JSON.stringify({
-              body,
-              anonymous: anon,
-              chore_id: chore?.id,
-            });
-            if (sendAttempt.current?.content !== content)
-              sendAttempt.current = { content, id: crypto.randomUUID() };
             try {
-              await api("/messages", "POST", {
-                ...JSON.parse(content),
-                client_id: sendAttempt.current.id,
+              await send(api, "/messages", {
+                household_id: user.household_id,
+                body,
+                anonymous: anon,
+                chore_id: chore?.id,
               });
-              sendAttempt.current = null;
+              drafts?.current.delete(user.household_id);
               nearBottom.current = true;
               if (feed.current)
                 feed.current.scrollTop = feed.current.scrollHeight;
@@ -789,7 +839,7 @@ export function Schedules({ api, series, after, members }) {
                 <select name="assignee_id" defaultValue={s.assignee_id || ""}>
                   <option value="">{t("Unassigned")}</option>
                   {members
-                    .filter((m) => m.active)
+                    .filter((m) => m.active && !m.disabled)
                     .map((m) => (
                       <option value={m.id} key={m.id}>
                         {m.name}
@@ -865,6 +915,7 @@ export function Ledger({
   householdId,
   initialView = "all",
   afterChange,
+  latestExpense,
 }) {
   const [hid, setHid] = useState(
       householdId ||
@@ -875,16 +926,23 @@ export function Ledger({
     [view, setView] = useState(initialView);
   useEffect(() => setView(initialView), [initialView]);
   const {
-    data: d,
+    data: response,
     error,
     reload,
   } = useFeed(
     api,
     admin
       ? "/admin/finance?household_id=" + householdId
-      : "/ledger" + (hid ? "?household_id=" + hid : ""),
+      : "/ledger" +
+          (hid || user.household_id
+            ? "?household_id=" + encodeURIComponent(hid || user.household_id)
+            : ""),
     admin ? 0 : 10000,
+    latestExpense,
   );
+  const selected = admin ? householdId : hid || user.household_id;
+  const d =
+    !selected || response?.household_id === Number(selected) ? response : null;
   async function sync() {
     await reload();
     await afterChange?.();
@@ -913,7 +971,7 @@ export function Ledger({
           <h2>{t("Settlements")}</h2>
           <p>{t("Clear costs. Comfortable conversations.")}</p>
         </div>
-        {onAdd && (
+        {onAdd && d && d.household_id === user.household_id && (
           <button className="button primary" onClick={onAdd}>
             {t("Add expense")}
           </button>
@@ -1032,19 +1090,21 @@ export function Ledger({
                     .map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.name}
-                        {!m.active ? " · " + t("Former member") : ""}
+                        {!m.active
+                          ? " · " + t("Former member")
+                          : m.disabled
+                            ? " · " + t("Disabled")
+                            : ""}
                       </option>
                     ))}
                 </select>
               </label>
               {d.transfers.filter(showPayment).map((p) => {
-                const reserved = d.repayments
-                    .filter(
-                      (x) =>
-                        x.from_id === p.from_id &&
-                        x.to_id === p.to_id &&
-                        x.status === "pending",
-                    )
+                const payments = d.repayments.filter(
+                    (x) => x.from_id === p.from_id && x.to_id === p.to_id,
+                  ),
+                  reserved = payments
+                    .filter((x) => x.status === "pending")
                     .reduce((n, x) => n + x.amount, 0),
                   available = Math.max(0, p.amount - reserved);
                 return (
@@ -1065,11 +1125,13 @@ export function Ledger({
                     {!admin &&
                       p.from_id === user.id &&
                       available > 0 &&
-                      !d.members.find((m) => m.id === p.to_id)?.deleted && (
+                      d.members.some(
+                        (m) => m.id === p.to_id && !m.deleted && !m.disabled,
+                      ) && (
                         <Action
                           api={api}
                           url="/repayments"
-                          key={available}
+                          key={`${d.household_id}:${available}:${payments[0]?.id}`}
                           body={{
                             from_id: user.id,
                             to_id: p.to_id,

@@ -251,6 +251,7 @@ test("registration controls, credential changes, account closure and household a
       "/expenses",
       "post",
       {
+        household_id: h.id,
         title: "Shared purchase",
         amount: "12",
         payer_id: r.id,
@@ -264,6 +265,7 @@ test("registration controls, credential changes, account closure and household a
       "/expenses",
       "post",
       {
+        household_id: h.id,
         title: "Roommate only",
         amount: "3",
         payer_id: r.id,

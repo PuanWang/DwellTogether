@@ -29,3 +29,21 @@ test("registration domain policy normalizes and matches exact domains", () => {
   ])
     assert.throws(() => normalizeDomains([domain]));
 });
+
+test("reject URL delimiters before converting email and policy domains", () => {
+  for (const suffix of [
+    "/extra",
+    "?query",
+    "#fragment",
+    "\\path",
+    "%2F",
+    ":443",
+  ]) {
+    assert.throws(() => normalizeEmail("name@example.com" + suffix));
+    assert.throws(() => normalizeDomains(["example.com" + suffix]));
+  }
+  assert.equal(
+    normalizeEmail("Name@例子.测试"),
+    "name@xn--fsqu00a.xn--0zwm56d",
+  );
+});

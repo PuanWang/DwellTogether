@@ -47,6 +47,7 @@ export default function Dashboard({
             <Sun size={15} />
             {new Date().toLocaleDateString(locale(), {
               weekday: "long",
+              timeZone: data.household.timezone,
               month: "long",
               day: "numeric",
             })}

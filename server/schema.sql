@@ -52,3 +52,24 @@ END $$;
 -- the next turn; generated occurrences retain their individual assignees.
 ALTER TABLE chore_series ADD COLUMN IF NOT EXISTS assignment_mode TEXT NOT NULL DEFAULT 'fixed'
   CHECK(assignment_mode IN ('fixed','rotation'));
+
+-- Optimistic concurrency for completion and undo, independent of schedule edits.
+ALTER TABLE chores ADD COLUMN IF NOT EXISTS completion_version INTEGER NOT NULL DEFAULT 0;
+UPDATE chore_series s SET active=false,assignee_id=NULL
+WHERE s.assignment_mode='fixed' AND s.active AND NOT EXISTS (
+  SELECT 1 FROM users u WHERE u.id=s.assignee_id AND u.household_id=s.household_id
+    AND NOT u.disabled AND u.deleted_at IS NULL
+);
+CREATE INDEX IF NOT EXISTS active_schedules ON chore_series(household_id,next_due) WHERE active;
+
+-- A key identifies one deliberate submission. Retries cannot produce another
+-- financial record or another set of events and notifications.
+CREATE TABLE IF NOT EXISTS financial_requests(
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  client_id UUID NOT NULL,
+  fingerprint TEXT NOT NULL,
+  expense_id INTEGER REFERENCES expenses(id),
+  repayment_id INTEGER REFERENCES repayments(id),
+  PRIMARY KEY(user_id,client_id),
+  CHECK ((expense_id IS NOT NULL) <> (repayment_id IS NOT NULL))
+);

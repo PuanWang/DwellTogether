@@ -124,7 +124,12 @@ test("chat push, incremental history, privacy, retries and session revocation", 
         message = await a.call(
           "/messages",
           "POST",
-          { body: "Private hello", anonymous: true, client_id: randomUUID() },
+          {
+            household_id: homes[0],
+            body: "Private hello",
+            anonymous: true,
+            client_id: randomUUID(),
+          },
           201,
         );
         assert.deepEqual(await peer.wait("changed"), {
@@ -165,7 +170,11 @@ test("chat push, incremental history, privacy, retries and session revocation", 
     await t.test(
       "simultaneous retries store one message and reject mismatched content",
       async () => {
-        const body = { body: "Retry me", client_id: randomUUID() };
+        const body = {
+          household_id: homes[0],
+          body: "Retry me",
+          client_id: randomUUID(),
+        };
         const results = await Promise.all([
           a.call("/messages", "POST", body, 201),
           a.call("/messages", "POST", body, 201),
@@ -236,7 +245,12 @@ test("chat push, incremental history, privacy, retries and session revocation", 
       "logout invalidates an already-open stream before the next change",
       async () => {
         await b.call("/auth/logout", "POST");
-        await a.call("/messages", "POST", { body: "After logout" }, 201);
+        await a.call(
+          "/messages",
+          "POST",
+          { household_id: homes[0], body: "After logout" },
+          201,
+        );
         await peer.wait("revoked");
       },
     );
@@ -259,7 +273,7 @@ test("chat push, incremental history, privacy, retries and session revocation", 
           await a.call(
             "/messages",
             "POST",
-            { body: "Authorization changed" },
+            { household_id: homes[0], body: "Authorization changed" },
             201,
           );
           await stream.wait("revoked");

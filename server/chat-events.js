@@ -47,6 +47,13 @@ export async function createChatEvents(pool) {
   async function handler(req, res) {
     if (!listener)
       return res.status(503).json({ error: "Chat is reconnecting." });
+    if (
+      req.query.household_id !== undefined &&
+      req.query.household_id !== String(req.user.household_id)
+    )
+      return res
+        .status(409)
+        .json({ error: "Your household changed. Refresh before continuing." });
     if (!req.user.household_id)
       return res
         .status(409)

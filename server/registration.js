@@ -1,4 +1,9 @@
 import { domainToASCII } from "node:url";
+// domainToASCII parses URL hosts and can silently strip paths or fragments.
+function asciiDomain(value) {
+  if (!value || /[\s\x00-\x1f\x7f\\/?#%:@]/u.test(value)) return "";
+  return domainToASCII(value);
+}
 export function normalizeEmail(value) {
   if (typeof value !== "string")
     throw Object.assign(new Error("Enter a valid email address."), {
@@ -6,11 +11,12 @@ export function normalizeEmail(value) {
     });
   const email = value.trim().toLowerCase(),
     parts = email.split("@");
-  const domain = parts.length === 2 ? domainToASCII(parts[1]) : "";
+  const domain = parts.length === 2 ? asciiDomain(parts[1]) : "";
   if (
     email.length > 254 ||
     !parts[0] ||
-    /\s/.test(email) ||
+    parts[0].length + 1 + domain.length > 254 ||
+    /[\s\x00-\x1f\x7f]/.test(email) ||
     !domain ||
     !domain.includes(".") ||
     !validDomain(domain)
@@ -36,7 +42,7 @@ export function normalizeDomains(values) {
     });
   const result = values.map((v) =>
     typeof v === "string"
-      ? domainToASCII(v.trim().toLowerCase().replace(/^@/, ""))
+      ? asciiDomain(v.trim().toLowerCase().replace(/^@/, ""))
       : "",
   );
   if (result.some((v) => !v || !validDomain(v)))

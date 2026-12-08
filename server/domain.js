@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { rateLimit } from "express-rate-limit";
 import { cents, splitEqual } from "./money.js";
 export const fail = (message, status = 400) =>
@@ -9,16 +9,58 @@ export function text(v, max = 1000) {
     throw fail("Enter valid text within the character limit.");
   return v.trim();
 }
-export function id(v) {
+function integer(v, min) {
+  if (typeof v !== "number" && !(typeof v === "string" && /^\d+$/.test(v)))
+    throw fail("Invalid record.");
   const n = Number(v);
-  if (!Number.isSafeInteger(n) || n < 1) throw fail("Invalid record.");
+  if (!Number.isInteger(n) || n < min || n > 2147483647)
+    throw fail("Invalid record.");
   return n;
 }
-export async function tx(pool, fn) {
+export const id = (v) => integer(v, 1);
+function clientIdOf(value) {
+  if (value == null) return null;
+  if (
+    typeof value !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      value,
+    )
+  )
+    throw fail("Invalid record.");
+  return value;
+}
+export async function tx(
+  pool,
+  fn,
+  householdId = null,
+  { skipBusy = false } = {},
+) {
   const c = await pool.connect();
   try {
     await c.query("BEGIN");
-    await c.query("SELECT pg_advisory_xact_lock(4092026)");
+    // Membership and administrative changes take the exclusive barrier.
+    // Ordinary household operations share it and serialize only within one home.
+    if (householdId == null) {
+      await c.query("SELECT pg_advisory_xact_lock(4092026)");
+    } else {
+      await c.query("SELECT pg_advisory_xact_lock_shared(4092026)");
+      if (skipBusy) {
+        const {
+          rows: [lock],
+        } = await c.query(
+          "SELECT pg_try_advisory_xact_lock(4092026, $1) AS acquired",
+          [householdId],
+        );
+        if (!lock.acquired) {
+          await c.query("ROLLBACK");
+          return;
+        }
+      } else {
+        await c.query("SELECT pg_advisory_xact_lock(4092026, $1)", [
+          householdId,
+        ]);
+      }
+    }
     const r = await fn(c);
     await c.query("COMMIT");
     return r;
@@ -28,6 +70,27 @@ export async function tx(pool, fn) {
   } finally {
     c.release();
   }
+}
+// Lock the original session until commit. A logout that won the race has
+// already deleted this row, even if other sessions still have the same version.
+export async function sessionUser(c, req, allowTemporary = false) {
+  const {
+    rows: [user],
+  } = await c.query(
+    `SELECT u.* FROM users u JOIN session s ON s.sid=$2
+     WHERE u.id=$1 AND NOT u.disabled AND u.deleted_at IS NULL
+       AND s.expire > clock_timestamp() AND s.sess->>'userId'=u.id::text
+       AND u.session_version=$3 AND COALESCE((s.sess->>'version')::int,0)=$3
+     FOR SHARE OF s`,
+    [req.user.id, req.sessionID, req.session.version ?? 0],
+  );
+  if (!user || (user.must_change_password && !allowTemporary))
+    throw fail("Please log in to continue.", 401);
+  return user;
+}
+function checkHousehold(u, expected) {
+  if (id(expected) !== u.household_id)
+    throw fail("Your household changed. Refresh before continuing.", 409);
 }
 export async function active(c, uid) {
   const {
@@ -42,7 +105,7 @@ export async function member(c, hid, uid) {
   const {
     rows: [u],
   } = await c.query(
-    "SELECT id FROM users WHERE id=$1 AND household_id=$2 AND deleted_at IS NULL",
+    "SELECT id FROM users WHERE id=$1 AND household_id=$2 AND deleted_at IS NULL AND NOT disabled",
     [uid, hid],
   );
   if (!u) throw fail("Choose members of your household.");
@@ -88,26 +151,30 @@ export async function leave(c, u) {
     [u.id],
   );
   await c.query("UPDATE users SET household_id=NULL WHERE id=$1", [u.id]);
-  await c.query(
-    "UPDATE chores SET assignee_id=NULL WHERE household_id=$1 AND assignee_id=$2 AND completed_at IS NULL AND deleted_at IS NULL",
-    [hid, u.id],
-  );
-  await c.query(
-    "UPDATE chore_series SET active=false,assignee_id=NULL WHERE household_id=$1 AND assignee_id=$2 AND assignment_mode='fixed'",
-    [hid, u.id],
-  );
-  const rotation = await rotationMembers(c, hid);
-  const next = rotationTurn(rotation, u.id, true);
-  await c.query(
-    "UPDATE chore_series SET assignee_id=$3,active=active AND $3::integer IS NOT NULL WHERE household_id=$1 AND assignee_id=$2 AND assignment_mode='rotation'",
-    [hid, u.id, next],
-  );
+  await releaseAssignments(c, hid, u.id);
   await notify(c, hid, "member.left", { name: u.name });
   const count = (
     await c.query("SELECT id FROM users WHERE household_id=$1", [hid])
   ).rowCount;
   if (!count)
     await c.query("UPDATE households SET archived_at=now() WHERE id=$1", [hid]);
+}
+export async function releaseAssignments(c, hid, uid) {
+  if (!hid) return;
+  await c.query(
+    "UPDATE chores SET assignee_id=NULL WHERE household_id=$1 AND assignee_id=$2 AND completed_at IS NULL AND deleted_at IS NULL",
+    [hid, uid],
+  );
+  await c.query(
+    "UPDATE chore_series SET active=false,assignee_id=NULL WHERE household_id=$1 AND assignee_id=$2 AND assignment_mode='fixed'",
+    [hid, uid],
+  );
+  const rotation = await rotationMembers(c, hid);
+  const next = rotationTurn(rotation, uid, true);
+  await c.query(
+    "UPDATE chore_series SET assignee_id=$3,active=active AND $3::integer IS NOT NULL WHERE household_id=$1 AND assignee_id=$2 AND assignment_mode='rotation'",
+    [hid, uid, next],
+  );
 }
 export async function ledger(c, hid) {
   const expenses = (
@@ -190,10 +257,37 @@ async function validateRotation(c, householdId, assignee) {
   return members;
 }
 
-export async function generate(c) {
+export async function generateDue(pool) {
+  const { rows } = await pool.query(
+    `SELECT DISTINCT s.household_id FROM chore_series s JOIN households h ON h.id=s.household_id
+     WHERE s.active AND h.archived_at IS NULL AND s.next_due <= (now() AT TIME ZONE h.timezone)::date
+     ORDER BY s.household_id`,
+  );
+  for (const { household_id } of rows) {
+    try {
+      await tx(pool, (c) => generate(c, household_id), household_id, {
+        skipBusy: true,
+      });
+    } catch (error) {
+      // One broken schedule must not prevent other households from catching up.
+      console.error(
+        "Recurring generation failed for household",
+        household_id,
+        error,
+      );
+    }
+  }
+}
+export async function generate(c, hid = null) {
   const series = (
     await c.query(
-      "SELECT s.*,s.next_due::text,h.timezone FROM chore_series s JOIN households h ON h.id=s.household_id WHERE s.active AND h.archived_at IS NULL AND s.next_due <= (now() AT TIME ZONE h.timezone)::date FOR UPDATE OF s",
+      `SELECT s.*,s.next_due::text,(now() AT TIME ZONE h.timezone)::date::text AS today,
+              u.id AS available_assignee
+       FROM chore_series s JOIN households h ON h.id=s.household_id
+       LEFT JOIN users u ON u.id=s.assignee_id AND u.household_id=s.household_id AND NOT u.disabled AND u.deleted_at IS NULL
+       WHERE ($1::int IS NULL OR s.household_id=$1) AND s.active AND h.archived_at IS NULL
+         AND s.next_due <= (now() AT TIME ZONE h.timezone)::date FOR UPDATE OF s`,
+      [hid],
     )
   ).rows;
   for (const s of series) {
@@ -204,17 +298,15 @@ export async function generate(c) {
         : null;
     let assignee = rotation
       ? rotationTurn(rotation, s.assignee_id)
-      : s.assignee_id;
-    if (rotation && !assignee) {
+      : s.available_assignee;
+    if (!assignee) {
       await c.query(
         "UPDATE chore_series SET active=false,assignee_id=NULL WHERE id=$1",
         [s.id],
       );
       continue;
     }
-    const today = new Intl.DateTimeFormat("en-CA", {
-      timeZone: s.timezone,
-    }).format(new Date());
+    const today = s.today;
     let n = 0;
     while (due <= today && n++ < 500) {
       const r = await c.query(
@@ -287,28 +379,91 @@ function amount(v) {
     throw fail("Enter a valid positive amount.");
   }
 }
+// Fingerprint canonical cents and participant order, not raw JSON formatting.
+// Both the record and the retry key are committed by the same household transaction.
+async function financialRequest(c, uid, key, type, fields) {
+  const clientId = clientIdOf(key);
+  if (!clientId) return { record: () => {} };
+  const hash = createHash("sha256")
+    .update(JSON.stringify([type, ...fields]))
+    .digest("hex");
+  const {
+    rows: [prior],
+  } = await c.query(
+    "SELECT * FROM financial_requests WHERE user_id=$1 AND client_id=$2",
+    [uid, clientId],
+  );
+  const conflict = () =>
+    fail(
+      "This submission ID has already been used for different details.",
+      409,
+    );
+  if (prior) {
+    if (prior.fingerprint !== hash) throw conflict();
+    const previous = (
+      await c.query(`SELECT * FROM ${type} WHERE id=$1`, [
+        prior.expense_id ?? prior.repayment_id,
+      ])
+    ).rows[0];
+    return { previous };
+  }
+  return {
+    record: async (rid) => {
+      const result = await c.query(
+        "INSERT INTO financial_requests(user_id,client_id,fingerprint,expense_id,repayment_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",
+        [
+          uid,
+          clientId,
+          hash,
+          type === "expenses" ? rid : null,
+          type === "repayments" ? rid : null,
+        ],
+      );
+      if (!result.rowCount) throw conflict();
+    },
+  };
+}
 export function domainRouter(pool) {
   const r = Router();
-  // Recheck credentials after waiting for the transaction lock: an administrator
-  // may have closed or disabled this account while its request was in flight.
-  const transact = (req, fn) =>
-    tx(pool, async (c) => {
-      const fresh = (
-        await c.query("SELECT * FROM users WHERE id=$1", [req.user.id])
-      ).rows[0];
-      if (
-        !fresh ||
-        fresh.disabled ||
-        fresh.deleted_at ||
-        fresh.must_change_password ||
-        fresh.session_version !== (req.session.version ?? 0)
-      )
-        throw fail("Please log in to continue.", 401);
-      req.user = fresh;
-      return fn(c);
-    });
+  const transact = (req, fn, lockHousehold = req.user.household_id) =>
+    tx(
+      pool,
+      async (c) => {
+        const fresh = await sessionUser(c, req);
+        if (fresh.household_id !== req.user.household_id)
+          throw fail("Your household changed. Refresh before continuing.", 409);
+        req.user = fresh;
+        return fn(c);
+      },
+      lockHousehold,
+    );
+  // A membership change affects the household and invitations in one operation.
+  const membership = (req, fn) => transact(req, fn, null);
+  // Ledger history can belong to a different home. Financial record IDs and
+  // their household IDs are immutable, so the lock target is stable.
+  const forRecord = (table) => async (req, fn) => {
+    const {
+      rows: [row],
+    } = await pool.query(`SELECT household_id FROM ${table} WHERE id=$1`, [
+      id(req.params.id),
+    ]);
+    return transact(req, fn, row?.household_id ?? req.user.household_id);
+  };
+  const expenseChange = forRecord("expenses");
+  const paymentChange = forRecord("repayments");
+  const submitPayment = (req, fn) =>
+    transact(req, fn, id(req.body.household_id));
+  const readLedger = (req, fn) =>
+    transact(
+      req,
+      fn,
+      req.query.household_id !== undefined
+        ? id(req.query.household_id)
+        : req.user.household_id,
+    );
   r.get("/notifications", async (req, res) => {
-    const before = req.query.before ? id(req.query.before) : 2147483647;
+    const before =
+      req.query.before !== undefined ? id(req.query.before) : 2147483647;
     const { rows } = await pool.query(
       "SELECT n.*,h.name AS household_name FROM notifications n LEFT JOIN households h ON h.id=n.household_id WHERE user_id=$1 AND n.id<$2 ORDER BY n.id DESC LIMIT 51",
       [req.user.id, before],
@@ -322,21 +477,23 @@ export function domainRouter(pool) {
     res.json({ items: rows.slice(0, 50), hasMore: rows.length > 50, ...count });
   });
   r.post("/notifications/read", async (req, res) => {
-    if (req.body.id)
-      await pool.query(
-        "UPDATE notifications SET read_at=now() WHERE user_id=$1 AND id=$2",
-        [req.user.id, id(req.body.id)],
-      );
-    else
-      await pool.query(
-        "UPDATE notifications SET read_at=now() WHERE user_id=$1 AND read_at IS NULL",
-        [req.user.id],
-      );
+    await transact(req, async (c) => {
+      if (req.body.id !== undefined)
+        await c.query(
+          "UPDATE notifications SET read_at=now() WHERE user_id=$1 AND id=$2",
+          [req.user.id, id(req.body.id)],
+        );
+      else
+        await c.query(
+          "UPDATE notifications SET read_at=now() WHERE user_id=$1 AND read_at IS NULL",
+          [req.user.id],
+        );
+    });
     res.json({ ok: true });
   });
   r.post("/households", async (req, res) => {
     res.status(201).json(
-      await transact(req, async (c) => {
+      await membership(req, async (c) => {
         const u = (
           await c.query("SELECT * FROM users WHERE id=$1", [req.user.id])
         ).rows[0];
@@ -362,7 +519,7 @@ export function domainRouter(pool) {
   });
   r.post("/households/join", async (req, res) => {
     res.json(
-      await transact(req, async (c) => {
+      await membership(req, async (c) => {
         const u = (
           await c.query("SELECT * FROM users WHERE id=$1", [req.user.id])
         ).rows[0];
@@ -405,13 +562,21 @@ export function domainRouter(pool) {
     );
   });
   r.post("/household/leave", async (req, res) => {
-    await transact(req, async (c) => leave(c, await active(c, req.user.id)));
+    await membership(req, async (c) => {
+      const u = await active(c, req.user.id);
+      if (req.body.household_id !== undefined)
+        checkHousehold(u, req.body.household_id);
+      await leave(c, u);
+    });
     res.json({ ok: true });
   });
   r.get("/invitations", async (req, res) => {
     const { rows } = await pool.query(
       "SELECT i.*,u.name AS used_by_name,h.name AS household_name FROM invitations i JOIN households h ON h.id=i.household_id LEFT JOIN users u ON u.id=i.used_by WHERE i.created_by=$1 AND i.id<$2 ORDER BY i.id DESC LIMIT 50",
-      [req.user.id, req.query.before ? id(req.query.before) : 2147483647],
+      [
+        req.user.id,
+        req.query.before !== undefined ? id(req.query.before) : 2147483647,
+      ],
     );
     res.json(rows);
   });
@@ -422,6 +587,8 @@ export function domainRouter(pool) {
     res.status(201).json(
       await transact(req, async (c) => {
         const u = await active(c, req.user.id);
+        if (req.body.household_id !== undefined)
+          checkHousehold(u, req.body.household_id);
         const {
           rows: [count],
         } = await c.query(
@@ -446,9 +613,11 @@ export function domainRouter(pool) {
     );
   });
   r.delete("/invitations/:id", async (req, res) => {
-    const result = await pool.query(
-      "UPDATE invitations SET revoked_at=now() WHERE id=$1 AND created_by=$2 AND used_at IS NULL AND revoked_at IS NULL RETURNING id",
-      [id(req.params.id), req.user.id],
+    const result = await transact(req, (c) =>
+      c.query(
+        "UPDATE invitations SET revoked_at=now() WHERE id=$1 AND created_by=$2 AND used_at IS NULL AND revoked_at IS NULL RETURNING id",
+        [id(req.params.id), req.user.id],
+      ),
     );
     if (!result.rowCount) throw fail("Invitation cannot be revoked.", 409);
     res.json({ ok: true });
@@ -457,7 +626,9 @@ export function domainRouter(pool) {
     res.json(
       await transact(req, async (c) => {
         const u = await active(c, req.user.id);
-        await generate(c);
+        if (req.query.household_id !== undefined)
+          checkHousehold(u, req.query.household_id);
+        await generate(c, u.household_id);
         const {
           rows: [household],
         } = await c.query("SELECT * FROM households WHERE id=$1", [
@@ -482,7 +653,7 @@ export function domainRouter(pool) {
   );
   r.get("/ledger", async (req, res) =>
     res.json(
-      await transact(req, async (c) => {
+      await readLedger(req, async (c) => {
         const groups = (
           await c.query(
             "SELECT DISTINCT h.id,h.name,h.archived_at FROM households h JOIN memberships m ON m.household_id=h.id WHERE m.user_id=$1 ORDER BY h.id",
@@ -554,6 +725,8 @@ export function domainRouter(pool) {
       await transact(req, async (c) => {
         const u = await active(c, req.user.id),
           values = await choreBody(c, req.body, u.household_id);
+        if (req.body.household_id !== undefined)
+          checkHousehold(u, req.body.household_id);
         let sid = null;
         const repeat = recurrence(req.body, true);
         const mode = assignmentMode(req.body);
@@ -568,7 +741,7 @@ export function domainRouter(pool) {
           const next = nextOccurrence(values[3], repeat.duration);
           sid = (
             await c.query(
-              "INSERT INTO chore_series(household_id,title,notes,assignee_id,every_weeks,every_days,next_due,created_by,assignment_mode) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
+              "INSERT INTO chore_series(household_id,title,notes,assignee_id,every_weeks,every_days,next_due,created_by,assignment_mode,active) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$4::integer IS NOT NULL) RETURNING id",
               [
                 u.household_id,
                 ...values.slice(0, 2),
@@ -612,14 +785,26 @@ export function domainRouter(pool) {
         let kind,
           changes = {};
         if (typeof req.body.completed === "boolean") {
-          kind = req.body.completed ? "chore.completed" : "chore.reopened";
+          const { completed, completion_version: version } = req.body;
+          if (
+            completed === !!old.completed_at ||
+            (version !== undefined &&
+              integer(version, 0) !== old.completion_version)
+          )
+            throw fail(
+              "This chore has already changed. Refresh and try again.",
+              409,
+            );
+          kind = completed ? "chore.completed" : "chore.reopened";
           await c.query(
-            "UPDATE chores SET completed_at=$1,completed_by=$2 WHERE id=$3",
-            [
-              req.body.completed ? new Date() : null,
-              req.body.completed ? u.id : null,
-              cid,
-            ],
+            `UPDATE chores SET completed_at=CASE WHEN $1 THEN now() END,
+              completed_by=CASE WHEN $1 THEN $2::int END,
+              completion_version=completion_version+1,
+              assignee_id=CASE WHEN $1 OR EXISTS (
+                SELECT 1 FROM users u WHERE u.id=chores.assignee_id AND u.household_id=chores.household_id
+                 AND NOT u.disabled AND u.deleted_at IS NULL
+              ) THEN assignee_id END WHERE id=$3`,
+            [completed, u.id, cid],
           );
         } else {
           const values = await choreBody(c, req.body, u.household_id);
@@ -772,7 +957,7 @@ export function domainRouter(pool) {
         const u = await active(c, req.user.id),
           total = amount(req.body.amount),
           title = text(req.body.title, 120);
-        if (Number(req.body.payer_id) !== u.id)
+        if (id(req.body.payer_id) !== u.id)
           throw fail("Only record expenses that you paid yourself.");
         if (
           !Array.isArray(req.body.shares) ||
@@ -780,10 +965,10 @@ export function domainRouter(pool) {
           req.body.shares.length > 100
         )
           throw fail("Select at least one participant.");
-        const ids = req.body.shares.map((s) => id(s.user_id));
+        const ids = req.body.shares.map((s) => id(s?.user_id));
         if (new Set(ids).size !== ids.length)
           throw fail("A participant can only appear once.");
-        for (const uid of ids) await member(c, u.household_id, uid);
+        checkHousehold(u, req.body.household_id);
         const mode = req.body.split_mode;
         if (!["equal", "custom"].includes(mode))
           throw fail("Choose equal or custom splitting.");
@@ -801,6 +986,15 @@ export function domainRouter(pool) {
           if (shares.reduce((a, s) => a + s.amount, 0) !== total)
             throw fail("Custom shares must add up to the expense total.");
         }
+        const submission = await financialRequest(
+          c,
+          u.id,
+          req.body.client_id,
+          "expenses",
+          [u.household_id, title, total, mode, shares],
+        );
+        if (submission.previous) return submission.previous;
+        for (const uid of ids) await member(c, u.household_id, uid);
         const {
           rows: [e],
         } = await c.query(
@@ -817,6 +1011,7 @@ export function domainRouter(pool) {
               s.user_id === u.id || s.amount === 0 ? "accepted" : "pending",
             ],
           );
+        await submission.record(e.id);
         await event(c, u.household_id, u.id, "expense.created", e.id, null);
         await notify(
           c,
@@ -830,15 +1025,21 @@ export function domainRouter(pool) {
     ),
   );
   r.post("/expenses/:id/decision", async (req, res) => {
-    await transact(req, async (c) => {
+    await expenseChange(req, async (c) => {
       const eid = id(req.params.id),
         accept = req.body.accept;
       if (typeof accept !== "boolean") throw fail("Choose accept or reject.");
       const reason = accept ? "" : text(req.body.reason, 500);
-      const e = (await c.query("SELECT * FROM expenses WHERE id=$1", [eid]))
-        .rows[0];
+      const e = (
+        await c.query(
+          "SELECT e.*,u.deleted_at AS payer_closed FROM expenses e JOIN users u ON u.id=e.payer_id WHERE e.id=$1",
+          [eid],
+        )
+      ).rows[0];
       if (!e || e.voided_at || e.payer_id === req.user.id)
         throw fail("This request cannot be changed.", 409);
+      if (accept && e.payer_closed)
+        throw fail("This account is closed. Contact an administrator.", 409);
       const { rowCount } = await c.query(
         "UPDATE expense_shares SET status=$1,decided_at=now(),reason=$2 WHERE expense_id=$3 AND user_id=$4 AND status='pending'",
         [accept ? "accepted" : "rejected", reason, eid, req.user.id],
@@ -864,7 +1065,7 @@ export function domainRouter(pool) {
     res.json({ ok: true });
   });
   r.post("/expenses/:id/withdraw", async (req, res) => {
-    await transact(req, async (c) => {
+    await expenseChange(req, async (c) => {
       const e = (
         await c.query(
           "SELECT * FROM expenses WHERE id=$1 AND payer_id=$2 AND voided_at IS NULL",
@@ -897,21 +1098,29 @@ export function domainRouter(pool) {
   });
   r.post("/repayments", async (req, res) =>
     res.status(201).json(
-      await transact(req, async (c) => {
+      await submitPayment(req, async (c) => {
         const from = req.user.id,
           to = id(req.body.to_id),
           hid = id(req.body.household_id),
           total = amount(req.body.amount);
-        if (Number(req.body.from_id) !== from || to === from)
+        if (id(req.body.from_id) !== from || to === from)
           throw fail("Only the payer can submit a payment.");
         const m = await c.query(
           "SELECT id FROM memberships WHERE household_id=$1 AND user_id=$2",
           [hid, from],
         );
         if (!m.rowCount) throw fail("Household not found.", 404);
+        const submission = await financialRequest(
+          c,
+          from,
+          req.body.client_id,
+          "repayments",
+          [hid, to, total],
+        );
+        if (submission.previous) return submission.previous;
         const receiver = (
           await c.query(
-            "SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL",
+            "SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL AND NOT disabled",
             [to],
           )
         ).rows[0];
@@ -937,6 +1146,7 @@ export function domainRouter(pool) {
           "INSERT INTO repayments(household_id,from_id,to_id,amount,created_by) VALUES($1,$2,$3,$4,$2) RETURNING *",
           [hid, from, to, total],
         );
+        await submission.record(p.id);
         await event(c, hid, from, "payment.created", null, p.id);
         await notify(
           c,
@@ -950,7 +1160,7 @@ export function domainRouter(pool) {
     ),
   );
   r.post("/repayments/:id/decision", async (req, res) => {
-    await transact(req, async (c) => {
+    await paymentChange(req, async (c) => {
       const accept = req.body.accept;
       if (typeof accept !== "boolean") throw fail("Choose accept or reject.");
       const p = (
@@ -1013,12 +1223,13 @@ export function domainRouter(pool) {
   r.get("/messages", async (req, res) => {
     const u = await active(pool, req.user.id),
       chore = req.query.chore_id ? id(req.query.chore_id) : null,
-      before = req.query.before ? id(req.query.before) : 2147483647,
-      after = req.query.after === undefined ? null : Number(req.query.after);
-    if (
-      after !== null &&
-      (!Number.isSafeInteger(after) || after < 0 || req.query.before)
-    )
+      before =
+        req.query.before !== undefined ? id(req.query.before) : 2147483647,
+      after =
+        req.query.after === undefined ? null : integer(req.query.after, 0);
+    if (req.query.household_id !== undefined)
+      checkHousehold(u, req.query.household_id);
+    if (after !== null && req.query.before !== undefined)
       throw fail("Invalid record.");
     if (chore) {
       const exists = await pool.query(
@@ -1046,15 +1257,8 @@ export function domainRouter(pool) {
         const u = await active(c, req.user.id);
         if (u.muted_until && new Date(u.muted_until) > new Date())
           throw fail("Your posting access is temporarily restricted.", 403);
-        const clientId = req.body.client_id ?? null;
-        if (
-          clientId !== null &&
-          (typeof clientId !== "string" ||
-            !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-              clientId,
-            ))
-        )
-          throw fail("Invalid record.");
+        checkHousehold(u, req.body.household_id);
+        const clientId = clientIdOf(req.body.client_id);
         const body = text(req.body.body, 1000),
           chore = req.body.chore_id ? id(req.body.chore_id) : null;
         if (chore) {
@@ -1138,7 +1342,9 @@ export function domainRouter(pool) {
   });
   r.get("/chat/unread", async (req, res) => {
     const u = await active(pool, req.user.id),
-      after = Number(req.query.after) || 0;
+      after = integer(req.query.after ?? 0, 0);
+    if (req.query.household_id !== undefined)
+      checkHousehold(u, req.query.household_id);
     const {
       rows: [count],
     } = await pool.query(
