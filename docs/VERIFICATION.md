@@ -1,6 +1,10 @@
 # Verification
 
-## Current verification — December 7, 2026
+## Recurring chore labels — December 8, 2026
+
+A repeat interval of one displays `Every day` or `Every week` in English. The production build and all four Chromium checks for recurrence, rotation, and language passed. The [recurrence browser test](../tests/browser/recurrence.spec.js) covers both singular labels, plural intervals, and the existing Simplified Chinese labels.
+
+## Full-suite verification — December 7, 2026
 
 The app at `897951d` was built and tested in a separate checkout with a fresh PostgreSQL database. The run used Node.js 20.19.2, PostgreSQL 17.11, and Playwright 1.64.1. See the [test setup](../README.md#tests).
 
@@ -12,8 +16,6 @@ The app at `897951d` was built and tested in a separate checkout with a fresh Po
 The recurring chore tests cover daily and weekly intervals, automatic assignment rotation through catch-up and membership changes, and editing future assignments. The account tests cover independent account selection across tabs and session behavior after logout and password changes.
 
 The chat and completed-chore comment tests verify inline rendering for HTTPS image URLs marked with `[img]`. The browser tests use controlled responses from a simulated image host to check image rendering and the unavailable-image fallback. Bare HTTPS URLs stay clickable and are left unfetched until opened.
-
-For a repeat interval of one, the English schedule card still displays `Every 1 days` or `Every 1 weeks`. The [daily recurrence test](../tests/browser/recurrence.spec.js) currently expects this wording.
 
 ## Collaboration v2 baseline — October 28, 2026
 

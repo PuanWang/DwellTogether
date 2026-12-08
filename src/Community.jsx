@@ -741,8 +741,12 @@ export function Schedules({ api, series, after, members }) {
           <strong>{s.title}</strong>
           <p>
             {s.every_days != null
-              ? t("Every {0} days", [s.every_days])
-              : t("Every {0} weeks", [s.every_weeks])}{" "}
+              ? t(s.every_days === 1 ? "Every day" : "Every {0} days", [
+                  s.every_days,
+                ])
+              : t(s.every_weeks === 1 ? "Every week" : "Every {0} weeks", [
+                  s.every_weeks,
+                ])}{" "}
             · {t("Next due")}: {String(s.next_due).slice(0, 10)} ·{" "}
             {t(s.active ? "Active" : "Paused")}
           </p>

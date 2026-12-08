@@ -55,8 +55,11 @@ test("daily and weekly schedules can be created and edited in both languages", a
     .getByRole("button", { name: "Save changes", exact: true })
     .click();
   await expect(dialog).not.toBeVisible();
-  await expect(schedule).toContainText("Every 1 days");
+  await expect(schedule).toContainText("Every day · Next due:");
   await expect(schedule).toContainText("2096-02-29");
+  await page.getByRole("button", { name: "中文", exact: true }).click();
+  await expect(schedule).toContainText("每 1 天 · 下次日期:");
+  await page.getByRole("button", { name: "English", exact: true }).click();
   await schedule.getByText("Edit future schedule", { exact: true }).click();
   await schedule.getByLabel("Repeat unit").selectOption("weeks");
   await schedule.getByLabel("Repeat every (weeks)").fill("3");
@@ -72,7 +75,13 @@ test("daily and weekly schedules can be created and edited in both languages", a
   await expect(schedule).toContainText("Every 3 weeks");
   await schedule.getByText("Edit future schedule", { exact: true }).click();
   await expect(schedule.getByLabel("Repeat unit")).toHaveValue("weeks");
+  await schedule.getByLabel("Repeat every (weeks)").fill("1");
+  await schedule
+    .getByRole("button", { name: "Save changes", exact: true })
+    .click();
+  await expect(schedule).toContainText("Every week · Next due:");
   await page.getByRole("button", { name: "中文", exact: true }).click();
+  await expect(schedule).toContainText("每 1 周 · 下次日期:");
   await schedule.getByLabel("重复单位").selectOption("days");
   await schedule.getByLabel("重复间隔（天）", { exact: true }).fill("4");
   await schedule.getByRole("button", { name: "保存修改", exact: true }).click();
