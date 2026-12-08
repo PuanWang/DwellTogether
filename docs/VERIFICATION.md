@@ -1,19 +1,36 @@
-# Verification — collaboration v2
+# Verification
 
-Tested on October 28, 2026 using an isolated PostgreSQL database, a separately built frontend, Node.js, Chromium/Playwright and axe-core. Synthetic browser screenshots live in `docs/desktop-overview.png`, `docs/mobile-overview.png` and `docs/notifications-mobile.png`.
+## Current verification — December 7, 2026
 
-## Automated checks
+The app at `897951d` was built and tested in a separate checkout with a fresh PostgreSQL database. The run used Node.js 20.19.2, PostgreSQL 17.11, and Playwright 1.64.1. See the [test setup](../README.md#tests).
+
+- `npm run build` completed the production Vite build.
+- `npm test` passed all 24 tests, including the PostgreSQL-backed API and realtime chat tests.
+- `npm run test:browser` passed all 13 Chromium scenarios, including responsive layout and automated accessibility checks.
+- The public HTTPS homepage returned HTTP 200, and `/api/health` returned `{"status":"ok"}`.
+
+The recurring chore tests cover daily and weekly intervals, automatic assignment rotation through catch-up and membership changes, and editing future assignments. The account tests cover independent account selection across tabs and session behavior after logout and password changes.
+
+The chat and completed-chore comment tests verify inline rendering for HTTPS image URLs marked with `[img]`. The browser tests use controlled responses from a simulated image host to check image rendering and the unavailable-image fallback. Bare HTTPS URLs stay clickable and are left unfetched until opened.
+
+For a repeat interval of one, the English schedule card still displays `Every 1 days` or `Every 1 weeks`. The [daily recurrence test](../tests/browser/recurrence.spec.js) currently expects this wording.
+
+## Collaboration v2 baseline — October 28, 2026
+
+The initial collaboration release was tested using an isolated PostgreSQL database, a separately built frontend, Node.js, Chromium/Playwright and axe-core. Screenshots from that run include the [desktop dashboard](desktop-overview.png), [mobile dashboard](mobile-overview.png), and [mobile notifications](notifications-mobile.png).
+
+### Automated checks
 
 - Production Vite build passed.
 - Node test suite: 13 tests including eight real-database workflow subtests, monetary invariants and exact registration-domain matching.
 - Playwright: seven complete browser tests passed, covering desktop/mobile roommates, administration, community moderation, registration/credential controls, English/Chinese and accessibility.
 - No untranslated literal labels found in the new user/admin screens; source diff whitespace check passed.
 
-API tests verify single-use invite races, expiry/revocation, per-share accept/reject/withdrawal, exact rounding, no third-party debt rerouting, duplicate-decision rejection, concurrent payment reservations, recipient-only confirmation, partial/rejected payments, recurring-generation idempotency, future schedule reassignment, membership notifications, anonymous identity omission, cross-household isolation, reports/snapshots, moderation/muting, 1000 Unicode-code-point limits, former-member settlement privacy, retained account/household financial history, reasoned admin voids, public-signup bypass for manual creation and mandatory temporary-password changes. A queued request cannot create a household after its account is disabled while waiting for the transaction lock.
+API tests covered single-use invite races, expiry/revocation, per-share accept/reject/withdrawal, exact rounding, no third-party debt rerouting, duplicate-decision rejection, concurrent payment reservations, recipient-only confirmation, partial/rejected payments, recurring-generation idempotency, future schedule reassignment, membership notifications, anonymous identity omission, cross-household isolation, reports/snapshots, moderation/muting, 1000 Unicode-code-point limits, former-member settlement privacy, retained account/household financial history, reasoned admin voids, public-signup bypass for manual creation and mandatory temporary-password changes. A transaction-lock test confirmed that disabling an account while its membership request was queued prevented the request from creating a household.
 
-Browser coverage verifies complete UI flows for manual creation and first-login password change, configurable single-use invitations, household joining, anonymous chat and HTTPS links without image loading, reporting/hiding/resolving, completed-chore comments, leaving and historical settlements, notifications and mark-read, recurring chores, equal/custom split validation, accepting shares, submitting/confirming payment, profile/password/session management, registration pause/domain policy, close/archive confirmation, login/logout and audit history. Automated WCAG A/AA scans cover login, dashboard, chore dialog, mobile household, notifications and admin views. Overflow checks include phone and desktop sizes. This is automated coverage, not accessibility certification or user evaluation.
+The browser suite covered manual account creation and first-login password changes, configurable single-use invitations, household joining, anonymous chat with clickable HTTPS links, moderation, completed-chore comments, leaving and historical settlements, notifications and mark-read, recurring chores, equal/custom split validation, accepting shares, submitting and confirming payment, profile/password/session management, registration pause/domain policy, close/archive confirmation, login/logout, and audit history. Automated WCAG A/AA scans covered login, dashboard, chore dialog, mobile household, notifications, and admin views. Overflow checks included phone and desktop sizes.
 
-## Corrections found during verification
+### Corrections found during verification
 
 - Payment form defaults now refresh when independently confirmed shares change the available payment amount.
 - Removed a duplicated language switch from standalone pages.
@@ -21,9 +38,9 @@ Browser coverage verifies complete UI flows for manual creation and first-login 
 - Validate recurring intervals and retain independent occurrence uniqueness; allow reassignment of paused schedules after a member leaves.
 - Preserve all ledger rows and audit actor references during account closure/household archival; history now uses explicit voids instead of ordinary deletion.
 
-## Production and archive
+### Production cutover and archive
 
-The stage 1 source, Git bundle, database and server configuration are preserved in `/var/backups/dwelltogether-stage1/`; checksums passed. Stage tag: `stage1-before-collaboration-v2`. The v2 database preparation verified that exactly one active administrator was copied with the identical password hash, no forced password change, and no household/expense data. Cutover completed successfully: HTTPS health returned 200, unauthenticated admin API returned 401, English/Chinese browser login screens loaded without runtime errors, and production contains exactly one retained administrator with zero households, expenses or messages. Application, nginx, PostgreSQL and the daily backup timer are active. A fresh v2 production dump was created and its archive contents verified. Cutover and rollback instructions are in `UPGRADE_V2.md`.
+The stage 1 source, Git bundle, database, and server configuration were archived in `/var/backups/dwelltogether-stage1/`, and the archive checksums passed. The stage tag is `stage1-before-collaboration-v2`. At cutover, production contained one retained administrator and zero households, expenses, or messages. The administrator's password hash and password-change status were preserved. HTTPS health returned 200, unauthenticated admin access returned 401, and the English and Chinese login screens loaded without runtime errors. The application, nginx, PostgreSQL, and the daily backup timer were active. The v2 production dump was created and checked. See [upgrade and rollback instructions](UPGRADE_V2.md).
 
 ## Implementation boundaries
 
