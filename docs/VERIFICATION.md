@@ -25,9 +25,7 @@ Browser coverage verifies complete UI flows for manual creation and first-login 
 
 The stage 1 source, Git bundle, database and server configuration are preserved in `/var/backups/dwelltogether-stage1/`; checksums passed. Stage tag: `stage1-before-collaboration-v2`. The v2 database preparation verified that exactly one active administrator was copied with the identical password hash, no forced password change, and no household/expense data. Cutover completed successfully: HTTPS health returned 200, unauthenticated admin API returned 401, English/Chinese browser login screens loaded without runtime errors, and production contains exactly one retained administrator with zero households, expenses or messages. Application, nginx, PostgreSQL and the daily backup timer are active. A fresh v2 production dump was created and its archive contents verified. Cutover and rollback instructions are in `UPGRADE_V2.md`.
 
-## Remaining course deliverables and boundaries
-
-The app is implemented; real peer heuristic evaluation, a documented revision based on that evaluation, and the team's final recorded video remain separate course deliverables. No peer results or recording are fabricated. The owner has subsequently authorized publication to the project's GitHub repository.
+## Implementation boundaries
 
 Currency is USD; no money moves through this app. Recurrence follows America/Chicago dates; notifications display timestamps in the browser locale. Email domain restrictions do not verify mailbox ownership, and no email-recovery service is configured. Chat last-seen is local to each browser; notification read state persists in the database. Chromium was tested; Safari/Firefox and assistive-technology user sessions were not. Backups are local; no off-server destination is configured.
 
@@ -36,7 +34,9 @@ Currency is USD; no money moves through this app. Recurrence follows America/Chi
 
 The mobile-first interface refresh was built separately from the live frontend. All eight browser scenarios passed: seven completed in the final batch before the runner was terminated, and the remaining management scenario passed in a separate run. Formatting and diff whitespace checks passed. No server API or database schema changed.
 
-New coverage verifies that simultaneous incoming and outgoing debts remain visible even when the net balance is zero, pending expense and repayment review, immediate dashboard updates after confirmation, Chinese/English navigation, chat sending with the composer in view, 320–1440 pixel layouts, and automated accessibility checks of populated screens. Synthetic screenshots and implementation notes are in `DESIGN_AND_EVALUATION.md`.
+New coverage verifies that simultaneous incoming and outgoing debts remain visible even when the net balance is zero, pending expense and repayment review, immediate dashboard updates after confirmation, Chinese/English navigation, chat sending with the composer in view, 320–1440 pixel layouts, and automated accessibility checks of populated screens.
+
+Screenshots from the test environment are available for the [desktop dashboard](redesigned-desktop.png), [mobile dashboard](redesigned-mobile.png), [ledger](redesigned-ledger.png), and [chat](redesigned-chat.png).
 
 
 ## Production release verification
